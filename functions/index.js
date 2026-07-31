@@ -1,0 +1,460 @@
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const admin = require('firebase-admin');
+const { LEVELS, LEVEL_MONEY } = require('./questions');
+const { DEFAULT_PLACES, DEFAULT_QUESTIONS } = require('./seedContent');
+
+admin.initializeApp();
+const db = admin.firestore();
+
+const MAX_SCORE = 10;
+const REGEN_MS = 60 * 60 * 1000;        // 1 hour per heart, matches the old client-side pacing
+const ATTEMPT_TTL_MS = 5 * 60 * 1000;   // must answer a started quiz within 5 minutes
+const RECEIPT_TTL_MS = 15 * 60 * 1000;  // must pick a bank and claim within 15 minutes of winning
+const ENERGY_COOLDOWN_MS = 3 * 60 * 1000;
+const FREE_ANONYMOUS_ATTEMPTS = 1;      // quiz attempts allowed before Google sign-in is required
+
+// Only these Gmail accounts can call the admin* functions below. Checked
+// against request.auth.token.email (set by Firebase Auth from the signed,
+// verified Google ID token — not something a client can forge), not
+// anything the client sends in request.data.
+const ADMIN_EMAILS = ['andythehunt2020@gmail.com'];
+
+function isAnonymous(request) {
+  return !!(request.auth.token.firebase && request.auth.token.firebase.sign_in_provider === 'anonymous');
+}
+
+function requireAuth(request) {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'Sign-in required.');
+  }
+}
+
+function requireAdmin(request) {
+  requireAuth(request);
+  const email = request.auth.token.email;
+  if (!email || !ADMIN_EMAILS.includes(email)) {
+    throw new HttpsError('permission-denied', 'Admin access required.');
+  }
+}
+
+// Applies any hourly heart regen owed since lastRegenTs, preserving any
+// other fields already on the player doc (e.g. lastEnergyCollectedAt).
+function computeRegen(data) {
+  const { hearts, lastRegenTs } = data;
+  if (hearts >= MAX_SCORE) {
+    return { ...data, hearts, lastRegenTs: Date.now() };
+  }
+  const elapsed = Date.now() - lastRegenTs;
+  if (elapsed >= REGEN_MS) {
+    const gained = Math.floor(elapsed / REGEN_MS);
+    return {
+      ...data,
+      hearts: Math.min(MAX_SCORE, hearts + gained),
+      lastRegenTs: lastRegenTs + gained * REGEN_MS,
+    };
+  }
+  return data;
+}
+
+// Read-only: must be called before any tx.set/tx.update in the same
+// transaction (Firestore requires all reads before all writes).
+async function readPlayer(tx, playerRef) {
+  const snap = await tx.get(playerRef);
+  if (!snap.exists) {
+    return { hearts: MAX_SCORE, lastRegenTs: Date.now(), lastEnergyCollectedAt: 0, freeAttemptsUsed: 0 };
+  }
+  return computeRegen(snap.data());
+}
+
+function writePlayer(tx, playerRef, playerState) {
+  tx.set(playerRef, playerState, { merge: true });
+}
+
+// Hearts live here, not in the browser. The client can read its own
+// player doc in real time (see firestore.rules) but can never write it —
+// only these functions can, which is what makes editing localStorage
+// pointless as a way to get more hearts.
+exports.getPlayerState = onCall(async (request) => {
+  requireAuth(request);
+  const playerRef = db.collection('players').doc(request.auth.uid);
+  return db.runTransaction(async (tx) => {
+    const playerState = await readPlayer(tx, playerRef);
+    writePlayer(tx, playerRef, playerState);
+    return { hearts: playerState.hearts, lastRegenTs: playerState.lastRegenTs };
+  });
+});
+
+// Starts a quiz attempt for a KhoumSub at `placeId`. The difficulty level
+// is rolled here, server-side — never trust a level the client asks for,
+// or a player could always request "hard" for the biggest payout. Only
+// { question, options } go back to the client; the correct index never
+// leaves the server.
+exports.startQuizAttempt = onCall(async (request) => {
+  requireAuth(request);
+  const uid = request.auth.uid;
+  const { placeId } = request.data || {};
+  if (!placeId) {
+    throw new HttpsError('invalid-argument', 'placeId is required.');
+  }
+
+  const playerRef = db.collection('players').doc(uid);
+  const questionsRef = db.collection('questions').doc(placeId);
+  const attemptRef = db.collection('quizAttempts').doc();
+
+  return db.runTransaction(async (tx) => {
+    const [playerState, questionsSnap] = await Promise.all([
+      readPlayer(tx, playerRef),
+      tx.get(questionsRef),
+    ]);
+
+    // Merged per level, not all-or-nothing per place: if the admin has
+    // only ever edited "easy" for this place, "medium"/"hard" must still
+    // fall back to the bundled starter content (seedContent.js) instead
+    // of silently disappearing just because *a* Firestore doc now exists.
+    const questionsByLevel = {
+      ...(DEFAULT_QUESTIONS[placeId] || {}),
+      ...(questionsSnap.exists ? questionsSnap.data() : {}),
+    };
+    const availableLevels = LEVELS.filter(l => questionsByLevel[l]);
+    if (availableLevels.length === 0) {
+      throw new HttpsError('invalid-argument', 'Unknown placeId, or it has no questions configured.');
+    }
+
+    if (playerState.hearts <= 0) {
+      throw new HttpsError('failed-precondition', 'Out of hearts.');
+    }
+    const anonymous = isAnonymous(request);
+    if (anonymous && (playerState.freeAttemptsUsed || 0) >= FREE_ANONYMOUS_ATTEMPTS) {
+      throw new HttpsError('permission-denied', 'Registration required to keep playing.', {
+        reason: 'registration-required',
+      });
+    }
+
+    const level = availableLevels[Math.floor(Math.random() * availableLevels.length)];
+    const q = questionsByLevel[level];
+    const amount = LEVEL_MONEY[level];
+
+    writePlayer(tx, playerRef, anonymous
+      ? { ...playerState, freeAttemptsUsed: (playerState.freeAttemptsUsed || 0) + 1 }
+      : playerState);
+    tx.set(attemptRef, {
+      uid,
+      placeId,
+      level,
+      correct: q.correct,
+      amount,
+      used: false,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + ATTEMPT_TTL_MS,
+    });
+    return {
+      attemptId: attemptRef.id,
+      question: q.q,
+      options: q.options,
+      level,
+      amount,
+    };
+  });
+});
+
+// Checks an answer against the real (server-held) correct index. Wrong
+// answers cost a heart here, server-side. Correct answers mint a
+// short-lived win receipt — the only thing claimPayoutCode will accept
+// as proof a code should be handed out.
+exports.submitQuizAnswer = onCall(async (request) => {
+  requireAuth(request);
+  const uid = request.auth.uid;
+  const { attemptId, selectedIndex } = request.data || {};
+  if (!attemptId || typeof selectedIndex !== 'number') {
+    throw new HttpsError('invalid-argument', 'attemptId and selectedIndex are required.');
+  }
+
+  const attemptRef = db.collection('quizAttempts').doc(attemptId);
+  const playerRef = db.collection('players').doc(uid);
+
+  return db.runTransaction(async (tx) => {
+    // ---- reads ----
+    const attemptSnap = await tx.get(attemptRef);
+    if (!attemptSnap.exists) {
+      throw new HttpsError('not-found', 'Attempt not found.');
+    }
+    const attempt = attemptSnap.data();
+    if (attempt.uid !== uid) {
+      throw new HttpsError('permission-denied', 'This attempt belongs to someone else.');
+    }
+    if (attempt.used) {
+      throw new HttpsError('failed-precondition', 'This attempt was already answered.');
+    }
+    if (Date.now() > attempt.expiresAt) {
+      throw new HttpsError('deadline-exceeded', 'This attempt expired.');
+    }
+    const playerState = await readPlayer(tx, playerRef);
+
+    // ---- writes ----
+    tx.update(attemptRef, { used: true, answeredAt: Date.now() });
+
+    const isCorrect = selectedIndex === attempt.correct;
+
+    if (isCorrect) {
+      writePlayer(tx, playerRef, playerState);
+      const receiptRef = db.collection('winReceipts').doc();
+      tx.set(receiptRef, {
+        uid,
+        amount: attempt.amount,
+        used: false,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + RECEIPT_TTL_MS,
+      });
+      return { correct: true, amount: attempt.amount };
+    }
+
+    const newHearts = Math.max(0, playerState.hearts - 1);
+    writePlayer(tx, playerRef, { ...playerState, hearts: newHearts });
+    return { correct: false, hearts: newHearts };
+  });
+});
+
+// Energy pickups grant +1 heart, rate-limited per player instead of
+// trusting the client's idea of "is there really a pickup at this spot"
+// (that spawn state is still client-side/cosmetic — see game.js).
+exports.collectEnergy = onCall(async (request) => {
+  requireAuth(request);
+  const uid = request.auth.uid;
+  const playerRef = db.collection('players').doc(uid);
+
+  return db.runTransaction(async (tx) => {
+    const playerState = await readPlayer(tx, playerRef);
+    const now = Date.now();
+    const lastCollected = playerState.lastEnergyCollectedAt || 0;
+    if (now - lastCollected < ENERGY_COOLDOWN_MS) {
+      throw new HttpsError('resource-exhausted', 'No energy pickup ready yet.');
+    }
+    const newHearts = Math.min(MAX_SCORE, playerState.hearts + 1);
+    const updated = { ...playerState, hearts: newHearts, lastEnergyCollectedAt: now };
+    writePlayer(tx, playerRef, updated);
+    return { hearts: newHearts };
+  });
+});
+
+// Hands one prepared payout code to a winning player, atomically. Now
+// requires a valid, unused win receipt for this exact uid + amount —
+// created only by a real correct answer in submitQuizAnswer — so calling
+// this cold (e.g. from the browser console) with no receipt fails.
+exports.claimPayoutCode = onCall(async (request) => {
+  requireAuth(request);
+  const uid = request.auth.uid;
+  const { bankId, amount } = request.data || {};
+  if (!bankId || !amount) {
+    throw new HttpsError('invalid-argument', 'bankId and amount are required.');
+  }
+
+  const receiptQuery = db.collection('winReceipts')
+    .where('uid', '==', uid)
+    .where('amount', '==', amount)
+    .where('used', '==', false)
+    .limit(1);
+
+  const codeQuery = db.collection('payoutCodes')
+    .where('bankId', '==', bankId)
+    .where('amount', '==', amount)
+    .where('status', '==', 'available')
+    .limit(1);
+
+  return db.runTransaction(async (tx) => {
+    // ---- reads ----
+    const receiptSnap = await tx.get(receiptQuery);
+    if (receiptSnap.empty) {
+      throw new HttpsError('permission-denied', 'No valid win to claim for this amount. Answer a KhoumSub correctly first.');
+    }
+    const receiptDoc = receiptSnap.docs[0];
+    const receipt = receiptDoc.data();
+    if (Date.now() > receipt.expiresAt) {
+      throw new HttpsError('deadline-exceeded', 'Your win expired — please win again.');
+    }
+
+    const codeSnap = await tx.get(codeQuery);
+    if (codeSnap.empty) {
+      throw new HttpsError('resource-exhausted', 'No available code for this bank/amount right now.');
+    }
+    const codeDoc = codeSnap.docs[0];
+
+    // ---- writes ----
+    tx.update(receiptDoc.ref, { used: true, usedAt: Date.now() });
+    tx.update(codeDoc.ref, {
+      status: 'claimed',
+      claimedBy: uid,
+      claimedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    const codeData = codeDoc.data();
+    return { link: codeData.link, code: codeData.code };
+  });
+});
+
+// ==================== Admin: landmarks (places) ====================
+// Places are public-read directly from Firestore by the game client (see
+// firestore.rules) — no admin* read function needed for them, only
+// writes, which stay Admin-SDK-only same as everything else here.
+
+function validatePlace(data) {
+  const { id, name, lat, lng, icon, desc } = data || {};
+  if (!id || typeof id !== 'string' || !/^[a-z0-9_]+$/.test(id)) {
+    throw new HttpsError('invalid-argument', 'id must be a non-empty slug (lowercase letters, digits, underscores).');
+  }
+  if (!name || typeof name !== 'string') {
+    throw new HttpsError('invalid-argument', 'name is required.');
+  }
+  if (typeof lat !== 'number' || typeof lng !== 'number') {
+    throw new HttpsError('invalid-argument', 'lat/lng must be numbers.');
+  }
+  if (!icon || typeof icon !== 'string') {
+    throw new HttpsError('invalid-argument', 'icon is required.');
+  }
+  return { name, lat, lng, icon, desc: typeof desc === 'string' ? desc : '' };
+}
+
+exports.adminUpsertPlace = onCall(async (request) => {
+  requireAdmin(request);
+  const { id } = request.data || {};
+  const fields = validatePlace(request.data);
+  await db.collection('places').doc(id).set(fields);
+  return { ok: true };
+});
+
+exports.adminDeletePlace = onCall(async (request) => {
+  requireAdmin(request);
+  const { id } = request.data || {};
+  if (!id) throw new HttpsError('invalid-argument', 'id is required.');
+  await db.collection('places').doc(id).delete();
+  return { ok: true };
+});
+
+// ==================== Admin: questions & answers ====================
+// Unlike places, questions are never public-read (firestore.rules blocks
+// the `questions` collection entirely, same as before) — the admin page
+// has to go through adminListQuestions instead of a direct client read.
+
+exports.adminListQuestions = onCall(async (request) => {
+  requireAdmin(request);
+  const snap = await db.collection('questions').get();
+  const byPlace = {};
+  snap.forEach(doc => { byPlace[doc.id] = doc.data(); });
+  return { questions: byPlace, defaults: DEFAULT_QUESTIONS };
+});
+
+function validateQuestion(data) {
+  const { placeId, level, q, options, correct } = data || {};
+  if (!placeId || typeof placeId !== 'string') {
+    throw new HttpsError('invalid-argument', 'placeId is required.');
+  }
+  if (!LEVELS.includes(level)) {
+    throw new HttpsError('invalid-argument', `level must be one of: ${LEVELS.join(', ')}`);
+  }
+  if (!q || typeof q !== 'string') {
+    throw new HttpsError('invalid-argument', 'q (question text) is required.');
+  }
+  if (!Array.isArray(options) || options.length !== 4 || options.some(o => typeof o !== 'string' || !o)) {
+    throw new HttpsError('invalid-argument', 'options must be exactly 4 non-empty strings.');
+  }
+  if (!Number.isInteger(correct) || correct < 0 || correct > 3) {
+    throw new HttpsError('invalid-argument', 'correct must be an integer 0-3 (index into options).');
+  }
+  return { placeId, level, question: { q, options, correct } };
+}
+
+exports.adminUpsertQuestion = onCall(async (request) => {
+  requireAdmin(request);
+  const { placeId, level, question } = validateQuestion(request.data);
+  await db.collection('questions').doc(placeId).set({ [level]: question }, { merge: true });
+  return { ok: true };
+});
+
+exports.adminDeleteQuestion = onCall(async (request) => {
+  requireAdmin(request);
+  const { placeId, level } = request.data || {};
+  if (!placeId || !LEVELS.includes(level)) {
+    throw new HttpsError('invalid-argument', 'placeId and a valid level are required.');
+  }
+  await db.collection('questions').doc(placeId).set(
+    { [level]: admin.firestore.FieldValue.delete() },
+    { merge: true }
+  );
+  return { ok: true };
+});
+
+// ==================== Admin: payout codes (link & code) ====================
+// payoutCodes is fully locked in firestore.rules (see there for why), so
+// the admin page needs a read function too, not just writes.
+
+exports.adminListPayoutCodes = onCall(async (request) => {
+  requireAdmin(request);
+  const snap = await db.collection('payoutCodes').get();
+  return { codes: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+});
+
+function validatePayoutCode(data) {
+  const { bankId, amount, link, code } = data || {};
+  if (!bankId || typeof bankId !== 'string') {
+    throw new HttpsError('invalid-argument', 'bankId is required.');
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new HttpsError('invalid-argument', 'amount must be a positive number.');
+  }
+  if (!link || typeof link !== 'string') {
+    throw new HttpsError('invalid-argument', 'link is required.');
+  }
+  if (!code || typeof code !== 'string') {
+    throw new HttpsError('invalid-argument', 'code is required.');
+  }
+  return { bankId, amount, link, code };
+}
+
+exports.adminAddPayoutCode = onCall(async (request) => {
+  requireAdmin(request);
+  const fields = validatePayoutCode(request.data);
+  const ref = await db.collection('payoutCodes').add({ ...fields, status: 'available' });
+  return { id: ref.id };
+});
+
+exports.adminUpdatePayoutCode = onCall(async (request) => {
+  requireAdmin(request);
+  const { id, status } = request.data || {};
+  if (!id) throw new HttpsError('invalid-argument', 'id is required.');
+  if (status && !['available', 'claimed'].includes(status)) {
+    throw new HttpsError('invalid-argument', "status must be 'available' or 'claimed'.");
+  }
+  const fields = validatePayoutCode(request.data);
+  await db.collection('payoutCodes').doc(id).update({ ...fields, ...(status ? { status } : {}) });
+  return { ok: true };
+});
+
+exports.adminDeletePayoutCode = onCall(async (request) => {
+  requireAdmin(request);
+  const { id } = request.data || {};
+  if (!id) throw new HttpsError('invalid-argument', 'id is required.');
+  await db.collection('payoutCodes').doc(id).delete();
+  return { ok: true };
+});
+
+// ==================== Admin: one-time content bootstrap ====================
+// Copies the bundled starter places/questions (seedContent.js) into
+// Firestore so the admin page has something to edit instead of a blank
+// slate. Safe to click more than once — skips any place that already has
+// a Firestore doc, so it never clobbers edits already made there.
+exports.adminSeedDefaults = onCall(async (request) => {
+  requireAdmin(request);
+  const batch = db.batch();
+  let seeded = 0;
+  for (const place of DEFAULT_PLACES) {
+    const placeRef = db.collection('places').doc(place.id);
+    const placeSnap = await placeRef.get();
+    if (placeSnap.exists) continue;
+    const { id, ...fields } = place;
+    batch.set(placeRef, fields);
+    const q = DEFAULT_QUESTIONS[place.id];
+    if (q) batch.set(db.collection('questions').doc(place.id), q);
+    seeded++;
+  }
+  await batch.commit();
+  return { seeded };
+});

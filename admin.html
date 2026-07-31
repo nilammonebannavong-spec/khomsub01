@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KhoumSub — Admin</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<div id="admin-app">
+
+  <header id="admin-header">
+    <div class="hud-title">🛠️ KhoumSub Admin</div>
+    <div id="admin-account-area"></div>
+  </header>
+
+  <div id="admin-gate">
+    <div class="modal-card" style="margin: 60px auto;">
+      <div class="win-emoji">🔒</div>
+      <div class="win-text" id="admin-gate-title">Admin sign-in required</div>
+      <div class="claim-code-hint" id="admin-gate-msg">Sign in with the Google account that manages this game.</div>
+      <button id="admin-login-btn" class="option-btn win-link-btn">🔵 Sign in with Google</button>
+    </div>
+  </div>
+
+  <main id="admin-main" class="hidden">
+    <nav id="admin-tabs">
+      <button class="tab-btn active" data-tab="places">📍 Landmarks</button>
+      <button class="tab-btn" data-tab="questions">❓ Questions & Answers</button>
+      <button class="tab-btn" data-tab="codes">🏦 Link &amp; Code</button>
+    </nav>
+
+    <section id="tab-places" class="tab-panel"></section>
+    <section id="tab-questions" class="tab-panel hidden"></section>
+    <section id="tab-codes" class="tab-panel hidden"></section>
+  </main>
+
+  <div id="admin-toast"></div>
+
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-functions-compat.js"></script>
+<script src="js/firebase-init.js"></script>
+<script src="js/data.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Payout codes are only ever read/written by claimPayoutCode and the
+    // adminListPayoutCodes/adminAddPayoutCode/adminUpdatePayoutCode/
+    // adminDeletePayoutCode Cloud Functions, all using the Admin SDK
+    // (which bypasses these rules entirely). No client — player or
+    // otherwise — may touch this collection directly. This is what keeps
+    // codes from being listed, scraped, or claimed by tampering with the
+    // game in a browser.
+    match /payoutCodes/{codeId} {
+      allow read, write: if false;
+    }
+
+    // Connection smoke-test collection used while wiring this project up.
+    // Locked down now that the test is done.
+    match /_healthcheck/{doc} {
+      allow read, write: if false;
+    }
+
+    // Hearts. A signed-in (anonymous) player may read their own doc so
+    // the HUD can show it live, but never write it — only getPlayerState
+    // / startQuizAttempt / submitQuizAnswer / collectEnergy (Admin SDK)
+    // are allowed to change hearts. This is what makes editing
+    // localStorage pointless as a way to get more hearts.
+    match /players/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // In-flight quiz attempts. Holds the correct answer, so no client
+    // access at all — only startQuizAttempt/submitQuizAnswer touch this.
+    match /quizAttempts/{attemptId} {
+      allow read, write: if false;
+    }
+
+    // Landmarks shown on the map. Public read — this is cosmetic content,
+    // not a secret, and the game client needs it to draw markers. Only
+    // the admin* Cloud Functions (Admin SDK, gated to specific Gmail
+    // accounts in functions/index.js) may write it.
+    match /places/{placeId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Questions & their correct answers. No client access at all, same
+    // reasoning as quizAttempts — the admin page reads/writes this
+    // through adminListQuestions/adminUpsertQuestion/adminDeleteQuestion
+    // (Admin SDK), never a direct client read.
+    match /questions/{placeId} {
+      allow read, write: if false;
+    }
+
+    // Proof of a real win, consumed by claimPayoutCode. No client access —
+    // only submitQuizAnswer/claimPayoutCode touch this.
+    match /winReceipts/{receiptId} {
+      allow read, write: if false;
+    }
+  }
+}

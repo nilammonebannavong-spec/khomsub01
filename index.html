@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KhoumSub — Vientiane</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <header id="hud">
+    <div class="hud-title">💎 KhoumSub</div>
+    <div class="hud-stats">
+      <div class="stat">
+        <div id="score-bar" class="score-bar"></div>
+        <span id="score-text" class="stat-text"></span>
+        <span id="regen-text" class="regen-text"></span>
+      </div>
+      <div class="stat">
+        <span id="progress-text" class="progress-text"></span>
+      </div>
+    </div>
+    <div class="account-area">
+      <button id="account-btn" class="gps-btn"></button>
+    </div>
+  </header>
+
+  <div id="gps-banner" class="gps-banner">
+    <span id="gps-banner-text">Locating you…</span>
+    <button id="gps-sim-toggle" class="gps-btn"></button>
+  </div>
+
+  <main id="map-wrap">
+    <div id="map"></div>
+  </main>
+
+  <footer id="footer">
+    <span>Get within 120m of 💎 KhoumSub to answer a question, or ⚡ to gain a heart.</span>
+  </footer>
+
+  <div id="toast"></div>
+  <div id="quiz-modal" class="modal hidden"></div>
+  <div id="win-modal" class="modal hidden"></div>
+  <div id="register-modal" class="modal hidden"></div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-functions-compat.js"></script>
+<script src="js/firebase-init.js"></script>
+<script src="js/data.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
