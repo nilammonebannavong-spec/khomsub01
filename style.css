@@ -2,10 +2,13 @@
   --lao-red: #ce1126;
   --lao-blue: #0032a0;
   --gold: #e0a326;
+  --gold-light: #ffd873;
   --bg: #0e1b2b;
   --card-bg: #16283f;
+  --card-glass: rgba(22, 40, 63, 0.72);
   --text: #eef3fa;
   --muted: #9fb3c8;
+  --glow-gold: rgba(224, 163, 38, 0.55);
 }
 
 * { box-sizing: border-box; }
@@ -13,7 +16,10 @@
 html, body {
   margin: 0;
   height: 100%;
-  background: var(--bg);
+  background:
+    radial-gradient(circle at 15% -10%, rgba(0, 50, 160, 0.25), transparent 45%),
+    radial-gradient(circle at 100% 0%, rgba(224, 163, 38, 0.12), transparent 40%),
+    var(--bg);
   color: var(--text);
   font-family: 'Segoe UI', system-ui, sans-serif;
 }
@@ -27,20 +33,38 @@ html, body {
 /* ---------- HUD ---------- */
 
 #hud {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 10px 20px;
-  background: var(--card-bg);
-  border-bottom: 2px solid var(--lao-red);
+  background: var(--card-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   flex-wrap: wrap;
   gap: 10px;
+}
+
+#hud::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--lao-red), var(--gold), var(--lao-blue));
+  opacity: 0.85;
 }
 
 .hud-title {
   font-size: 1.4em;
   font-weight: 700;
-  color: var(--gold);
+  letter-spacing: 0.3px;
+  background: linear-gradient(90deg, var(--gold-light), var(--gold));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .hud-stats {
@@ -64,10 +88,12 @@ html, body {
 .pip {
   font-size: 1.1em;
   color: #3a4a5c;
+  transition: color .2s, text-shadow .2s;
 }
 
 .pip.filled {
   color: var(--lao-red);
+  text-shadow: 0 0 6px rgba(214, 69, 69, 0.65);
 }
 
 .stat-text {
@@ -109,10 +135,12 @@ html, body {
   justify-content: space-between;
   gap: 12px;
   padding: 6px 20px;
-  background: #1c3350;
+  background: rgba(28, 51, 80, 0.7);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--muted);
   font-size: 0.85em;
-  border-bottom: 1px solid #244266;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .gps-btn {
@@ -124,11 +152,14 @@ html, body {
   font-size: 0.85em;
   cursor: pointer;
   white-space: nowrap;
+  transition: background .18s, color .18s, box-shadow .18s, transform .12s;
 }
 
 .gps-btn:hover {
   background: var(--gold);
   color: #0e1b2b;
+  box-shadow: 0 0 14px var(--glow-gold);
+  transform: translateY(-1px);
 }
 
 /* ---------- Map ---------- */
@@ -164,14 +195,31 @@ html, body {
   user-select: none;
 }
 
-.place-icon {
-  font-size: 1.8em;
-  filter: drop-shadow(0 2px 3px rgba(0,0,0,0.6));
-  transition: transform 0.15s;
+/* Icons sit inside a glowing gradient badge instead of floating bare
+   emoji — the badge (not filter: drop-shadow on the glyph) is what
+   carries depth/glow now, so it reads as a designed game icon rather
+   than a raw emoji pasted on the map. */
+.place-icon-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 32% 28%, #1f3a5c, #0e1b2b 75%);
+  border: 2px solid rgba(224, 163, 38, 0.3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  transition: box-shadow .2s, transform .2s, border-color .2s;
 }
 
-.place-marker:hover .place-icon {
-  transform: scale(1.15);
+.place-icon {
+  font-size: 1.35em;
+  line-height: 1;
+}
+
+.place-marker:hover .place-icon-badge {
+  transform: scale(1.12);
+  border-color: var(--gold-light);
 }
 
 .place-label {
@@ -180,7 +228,7 @@ html, body {
   background: rgba(0,0,0,0.6);
   padding: 1px 6px;
   border-radius: 6px;
-  margin-top: 2px;
+  margin-top: 4px;
   white-space: nowrap;
   max-width: 110px;
   overflow: hidden;
@@ -191,16 +239,23 @@ html, body {
   color: var(--text);
 }
 
-.place-marker.in-range .place-icon {
-  filter: drop-shadow(0 0 8px #ffffff);
+.place-marker.visited .place-icon-badge {
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.place-marker.in-range .place-icon-badge {
+  border-color: var(--gold);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5), 0 0 20px var(--glow-gold);
+  transform: scale(1.08);
 }
 
 .badge {
   position: absolute;
-  top: -14px;
-  right: -6px;
+  top: -10px;
+  right: -4px;
   font-size: 1em;
   animation: bounce 1s infinite;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,0.5));
 }
 
 .khoumsub-badge {
@@ -216,10 +271,51 @@ html, body {
   50% { transform: translateY(-4px); }
 }
 
-.player-marker {
-  font-size: 1.8em;
-  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.7));
+/* ---------- Player avatar ("you are here" glow dot) ---------- */
+
+.player-marker-wrap {
+  position: relative;
+  width: 34px;
+  height: 34px;
   pointer-events: none;
+}
+
+.player-marker-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--glow-gold), rgba(224, 163, 38, 0) 70%);
+  animation: player-pulse 2.4s ease-out infinite;
+}
+
+.player-marker-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(224, 163, 38, 0.16);
+}
+
+.player-marker-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--gold-light), var(--gold));
+  border: 3px solid #fff;
+  box-shadow: 0 0 12px rgba(224, 163, 38, 0.9), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes player-pulse {
+  0% { transform: scale(0.35); opacity: 0.85; }
+  70% { opacity: 0.15; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
 
 /* ---------- Footer ---------- */
@@ -230,10 +326,12 @@ html, body {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 20px;
-  background: var(--card-bg);
+  background: var(--card-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   color: var(--muted);
   font-size: 0.85em;
-  border-top: 1px solid #244266;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 #dev-skip-btn {
@@ -258,16 +356,19 @@ html, body {
   left: 50%;
   bottom: 70px;
   transform: translateX(-50%) translateY(20px);
-  background: #16283f;
+  background: rgba(22, 40, 63, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--gold);
   color: var(--text);
   padding: 10px 18px;
-  border-radius: 10px;
+  border-radius: 14px;
   font-size: 0.9em;
   max-width: 90vw;
   text-align: center;
   opacity: 0;
   pointer-events: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   transition: opacity .25s, transform .25s;
   z-index: 1500; /* above Leaflet's panes/controls (up to ~1000) */
 }
@@ -282,7 +383,9 @@ html, body {
 .modal {
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.65);
+  background: rgba(6, 12, 20, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -294,13 +397,14 @@ html, body {
 }
 
 .modal-card {
-  background: var(--card-bg);
-  border: 2px solid var(--gold);
-  border-radius: 16px;
+  background: linear-gradient(165deg, #1a3050, var(--card-bg) 65%);
+  border: 1px solid rgba(224, 163, 38, 0.45);
+  border-radius: 20px;
   padding: 24px;
   width: 90%;
   max-width: 420px;
   text-align: center;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 40px rgba(224, 163, 38, 0.08);
 }
 
 .modal-header {
@@ -317,6 +421,7 @@ html, body {
   padding: 3px 10px;
   border-radius: 20px;
   font-size: 0.85em;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--lvl-color, var(--gold)) 55%, transparent);
 }
 
 .prize {
@@ -346,16 +451,22 @@ html, body {
   background: #1c3350;
   color: var(--text);
   border: 1px solid #2c4a6e;
-  border-radius: 10px;
+  border-radius: 14px;
   padding: 10px 14px;
   font-size: 1em;
   cursor: pointer;
-  transition: background .15s, border-color .15s;
+  transition: background .15s, border-color .15s, transform .12s, box-shadow .15s;
 }
 
 .option-btn:hover {
   background: #24406a;
   border-color: var(--gold);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+.option-btn:active {
+  transform: translateY(0);
 }
 
 .win-card {
@@ -383,7 +494,7 @@ html, body {
   color: #0e1b2b;
   font-weight: 700;
   text-decoration: none;
-  border-radius: 10px;
+  border-radius: 14px;
   transition: filter .15s;
 }
 
@@ -395,7 +506,7 @@ html, body {
   background: rgba(224, 163, 38, 0.12);
   border: 1px solid var(--gold);
   color: var(--text);
-  border-radius: 10px;
+  border-radius: 14px;
   padding: 10px 12px;
   font-size: 0.88em;
   line-height: 1.4;
@@ -406,7 +517,7 @@ html, body {
 .claim-code-box {
   background: #0e1b2b;
   border: 1px dashed #3a4a5c;
-  border-radius: 10px;
+  border-radius: 14px;
   padding: 12px;
   margin: 4px 0 10px;
 }

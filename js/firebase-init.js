@@ -34,28 +34,52 @@ const authReady = new Promise((resolve, reject) => {
 });
 
 // Registration = signing the current anonymous player into a real Google
-// account. Uses linkWithPopup (not signInWithPopup) so the player keeps
-// the same uid — and therefore the same hearts/progress already stored
-// under players/{uid} — instead of starting over as a new account.
-async function signInWithGoogle() {
+// account. Uses a full-page redirect, not a popup — popups depend on the
+// popup window being able to message its result back to this tab, and
+// mobile browsers, in-app browsers (Messenger/Line, common for shared
+// game links), and Chrome's third-party-storage restrictions can all
+// silently break that channel, leaving signInWithPopup's promise hanging
+// forever with no visible error (exactly the "stuck on sign-in" symptom
+// this replaced). Redirect has no such dependency: the whole page
+// navigates to Google and back, and the result is read from Firebase's
+// own session afterwards — see googleRedirectResult below.
+//
+// linkWithRedirect (not signInWithRedirect) is used for an anonymous
+// user so they keep the same uid — and therefore the same hearts/
+// progress already stored under players/{uid} — instead of starting
+// over as a new account.
+function signInWithGoogle() {
   const provider = new firebase.auth.GoogleAuthProvider();
   const user = auth.currentUser;
   if (user && user.isAnonymous) {
-    try {
-      const result = await user.linkWithPopup(provider);
-      return result.user;
-    } catch (err) {
-      if (err.code === 'auth/credential-already-in-use') {
-        // This Google account is already registered under a different
-        // uid — sign into that existing account instead. This session's
-        // anonymous hearts/progress belong to the old (now orphaned)
-        // anonymous uid and won't carry over.
-        const result = await auth.signInWithPopup(provider);
-        return result.user;
-      }
-      throw err;
-    }
+    // If this Google account turns out to already be registered under a
+    // different uid, linkWithRedirect fails with
+    // auth/credential-already-in-use only *after* the round trip — this
+    // flag tells googleRedirectResult (below) to immediately redirect
+    // again as a plain sign-in instead of just giving up.
+    sessionStorage.setItem('khoumsub_google_link_pending', '1');
+    return user.linkWithRedirect(provider);
   }
-  const result = await auth.signInWithPopup(provider);
-  return result.user;
+  return auth.signInWithRedirect(provider);
 }
+
+// Resolves once per page load: the signed-in user if a Google redirect
+// just completed, or null if this load has no pending redirect to
+// resolve (the normal case). game.js/admin.js use this — instead of a
+// return value from signInWithGoogle() itself, since that call
+// immediately navigates the page away — to react once the player is
+// back from Google.
+const googleRedirectResult = (async () => {
+  try {
+    const result = await auth.getRedirectResult();
+    sessionStorage.removeItem('khoumsub_google_link_pending');
+    return result ? result.user : null;
+  } catch (err) {
+    if (err.code === 'auth/credential-already-in-use' && sessionStorage.getItem('khoumsub_google_link_pending')) {
+      sessionStorage.removeItem('khoumsub_google_link_pending');
+      await auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider());
+      return null; // page is navigating away again; this value is never used
+    }
+    throw err;
+  }
+})();

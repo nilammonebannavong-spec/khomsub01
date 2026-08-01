@@ -79,12 +79,18 @@ auth.onAuthStateChanged(user => {
 });
 
 loginBtn.addEventListener('click', async () => {
+  // Kicks off a full-page redirect to Google (see firebase-init.js for
+  // why it's a redirect, not a popup) — the return trip is handled below
+  // by googleRedirectResult, on the page load that follows.
   try {
     await signInWithGoogle();
   } catch (err) {
-    const dismissed = err && (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request');
-    if (!dismissed) adminToast('😕 Could not sign in — please try again.');
+    adminToast('😕 Could not start Google sign-in — please try again.');
   }
+});
+
+googleRedirectResult.catch(err => {
+  adminToast(`😕 Could not sign in (${(err && err.code) || 'error'}) — please try again.`);
 });
 
 // ---------- tabs ----------

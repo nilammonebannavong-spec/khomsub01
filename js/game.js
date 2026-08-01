@@ -217,13 +217,12 @@ function renderAccountUI(user) {
 
 accountBtn.addEventListener('click', async () => {
   if (auth.currentUser && !auth.currentUser.isAnonymous) return; // already logged in
+  // Just kicks off the redirect to Google — the return trip is handled
+  // uniformly for every entry point by googleRedirectResult, below.
   try {
-    const user = await signInWithGoogle();
-    renderAccountUI(user); // don't rely solely on onAuthStateChanged — linking doesn't always fire it
-    toast('✅ Signed in! Welcome back.');
+    await signInWithGoogle();
   } catch (err) {
-    const dismissed = err && (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request');
-    if (!dismissed) toast('😕 Could not sign in with Google — please try again.');
+    toast('😕 Could not start Google sign-in — please try again.');
   }
 });
 
@@ -244,16 +243,25 @@ function placeDivIcon(place) {
   const inRange = distanceToPlace(place) <= effectiveRadius();
   const html = `
     <div class="place-marker ${state.visited[place.id] ? 'visited' : ''} ${inRange ? 'in-range' : ''}">
-      <div class="place-icon">${place.icon}</div>
+      <div class="place-icon-badge"><span class="place-icon">${place.icon}</span></div>
       <div class="place-label">${place.name}</div>
       ${hasKhoumsub ? `<div class="badge khoumsub-badge">💎</div>` : ''}
       ${hasEnergy ? `<div class="badge energy-badge">⚡</div>` : ''}
     </div>`;
-  return L.divIcon({ html, className: 'place-divicon', iconSize: [40, 54], iconAnchor: [20, 54] });
+  return L.divIcon({ html, className: 'place-divicon', iconSize: [42, 60], iconAnchor: [21, 60] });
 }
 
+// A modern "you are here" glow dot (like Google Maps/Pokémon GO) instead
+// of a standing-figure emoji — center-anchored, unlike place markers
+// which anchor near the bottom of a pin.
 function playerDivIcon() {
-  return L.divIcon({ html: '<div class="player-marker">🧍</div>', className: 'player-divicon', iconSize: [34, 34], iconAnchor: [17, 30] });
+  const html = `
+    <div class="player-marker-wrap">
+      <div class="player-marker-pulse"></div>
+      <div class="player-marker-ring"></div>
+      <div class="player-marker-dot"></div>
+    </div>`;
+  return L.divIcon({ html, className: 'player-divicon', iconSize: [34, 34], iconAnchor: [17, 17] });
 }
 
 // Called once PLACES is populated (see loadPlaces() in data.js and the
@@ -359,7 +367,7 @@ async function handleKhoumSubArrival(place) {
   } catch (err) {
     closeQuizModal();
     if (err && err.details && err.details.reason === 'registration-required') {
-      openRegisterModal(place);
+      openRegisterModal();
     } else if (err && err.code === 'functions/failed-precondition') {
       toast('⚡ Out of hearts! Wait for it to regenerate, or find an ⚡ energy pickup on the map.');
     } else {
@@ -375,7 +383,7 @@ function closeRegisterModal() {
   registerModal.innerHTML = '';
 }
 
-function openRegisterModal(place) {
+function openRegisterModal() {
   registerModal.innerHTML = `
     <div class="modal-card">
       <div class="win-emoji">🔒</div>
@@ -386,23 +394,37 @@ function openRegisterModal(place) {
     </div>
   `;
   registerModal.classList.remove('hidden');
-  document.getElementById('google-signin-btn').addEventListener('click', () => handleGoogleSignIn(place), { once: true });
+  document.getElementById('google-signin-btn').addEventListener('click', handleGoogleSignIn, { once: true });
   document.getElementById('register-cancel-btn').addEventListener('click', closeRegisterModal, { once: true });
 }
 
-async function handleGoogleSignIn(place) {
+// Kicks off the redirect to Google — this navigates the whole page away,
+// so there's nothing meaningful to do after it besides handle the rare
+// case where the redirect itself couldn't even start. The actual result
+// is handled by googleRedirectResult below, on the page load that
+// follows the round trip back from Google.
+async function handleGoogleSignIn() {
   try {
-    const user = await signInWithGoogle();
-    renderAccountUI(user); // don't rely solely on onAuthStateChanged — linking doesn't always fire it
-    closeRegisterModal();
-    toast('✅ Signed in! You can keep playing.');
-    handleKhoumSubArrival(place);
+    await signInWithGoogle();
   } catch (err) {
-    const dismissed = err && (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request');
-    if (!dismissed) toast('😕 Could not sign in with Google — please try again.');
-    openRegisterModal(place); // re-render so the buttons (consumed by {once:true}) work again
+    toast('😕 Could not start Google sign-in — please try again.');
+    openRegisterModal(); // re-render so the button (consumed by {once:true}) works again
   }
 }
+
+// Fires once, on the page load right after a Google redirect completes
+// (no-op on a normal load with no pending redirect — see
+// firebase-init.js). There's no "in-flight quiz attempt" to resume here
+// since the whole page just reloaded; tell the player to just tap the
+// KhoumSub again instead of trying to silently replay their last click.
+googleRedirectResult.then(user => {
+  if (!user) return;
+  closeRegisterModal();
+  renderAccountUI(user);
+  toast('✅ Signed in! If you were mid-question, tap the KhoumSub again to continue.', 5000);
+}).catch(err => {
+  toast(`😕 Could not sign in with Google (${(err && err.code) || 'error'}) — please try again.`, 5000);
+});
 
 async function handleEnergyArrival(place) {
   try {
