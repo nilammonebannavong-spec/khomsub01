@@ -174,9 +174,8 @@ load();
 // Functions can ever write it — see firestore.rules.
 //
 // Listens on auth state (not just once via authReady) because a returning
-// member who logs in with Google on a fresh session can land on a
-// *different* uid than the anonymous one they started with (see
-// signInWithGoogle's credential-already-in-use fallback in
+// member who logs in on a fresh session can land on a *different* uid than
+// the anonymous one they started with (see loginAccount in
 // firebase-init.js) — the hearts subscription has to follow that uid
 // switch, not stay pinned to whichever uid was current on page load.
 let unsubscribePlayerDoc = null;
@@ -202,11 +201,11 @@ authReady.catch(() => {
   toast('😕 Could not connect to the server — check your connection and reload.', 5000);
 });
 
-// ---------- account button (Google login/registration) ----------
+// ---------- account button (login/registration) ----------
 
 function renderAccountUI(user) {
   if (user.isAnonymous) {
-    accountBtn.textContent = '🔵 Login with Google';
+    accountBtn.textContent = '🔑 Login';
     accountBtn.disabled = false;
   } else {
     const name = user.displayName || user.email || 'Member';
@@ -215,15 +214,9 @@ function renderAccountUI(user) {
   }
 }
 
-accountBtn.addEventListener('click', async () => {
+accountBtn.addEventListener('click', () => {
   if (auth.currentUser && !auth.currentUser.isAnonymous) return; // already logged in
-  // Just kicks off the redirect to Google — the return trip is handled
-  // uniformly for every entry point by googleRedirectResult, below.
-  try {
-    await signInWithGoogle();
-  } catch (err) {
-    toast('😕 Could not start Google sign-in — please try again.');
-  }
+  openRegisterModal('login');
 });
 
 // ---------- Leaflet map setup ----------
@@ -376,55 +369,80 @@ async function handleKhoumSubArrival(place) {
   }
 }
 
-// ---------- registration (Google sign-in) ----------
+// ---------- registration (username + password) ----------
 
 function closeRegisterModal() {
   registerModal.classList.add('hidden');
   registerModal.innerHTML = '';
 }
 
-function openRegisterModal() {
+function openRegisterModal(mode = 'register') {
+  const isRegister = mode === 'register';
   registerModal.innerHTML = `
     <div class="modal-card">
       <div class="win-emoji">🔒</div>
-      <div class="win-text">You've used your free play</div>
-      <div class="claim-code-hint">Sign in with Google to keep playing KhoumSub with the full 10 hearts.</div>
-      <button id="google-signin-btn" class="option-btn win-link-btn">🔵 Sign in with Google</button>
+      <div class="win-text">${isRegister ? "You've used your free play" : 'Welcome back'}</div>
+      <div class="claim-code-hint">${isRegister
+        ? 'Create an account to keep playing KhoumSub with the full 10 hearts.'
+        : 'Log in to continue with your existing hearts.'}</div>
+      <form id="auth-form">
+        <div class="auth-field">
+          <label for="auth-username">Username</label>
+          <input id="auth-username" type="text" autocomplete="username" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+">
+        </div>
+        ${isRegister ? `
+        <div class="auth-field">
+          <label for="auth-email">Email</label>
+          <input id="auth-email" type="email" autocomplete="email" required>
+        </div>` : ''}
+        <div class="auth-field">
+          <label for="auth-password">Password</label>
+          <input id="auth-password" type="password" autocomplete="${isRegister ? 'new-password' : 'current-password'}" required minlength="6">
+        </div>
+        <div id="auth-error" class="claim-code-hint" style="color:#ff8080;"></div>
+        <button type="submit" class="option-btn win-link-btn">${isRegister ? '📝 Create account' : '🔑 Log in'}</button>
+      </form>
+      <button id="auth-switch-btn" class="option-btn win-ok-btn">${isRegister ? 'Already have an account? Log in' : "Don't have an account? Register"}</button>
       <button id="register-cancel-btn" class="option-btn win-ok-btn">Not now</button>
     </div>
   `;
   registerModal.classList.remove('hidden');
-  document.getElementById('google-signin-btn').addEventListener('click', handleGoogleSignIn, { once: true });
-  document.getElementById('register-cancel-btn').addEventListener('click', closeRegisterModal, { once: true });
+  document.getElementById('auth-form').addEventListener('submit', (e) => handleAuthSubmit(e, mode));
+  document.getElementById('auth-switch-btn').addEventListener('click', () => openRegisterModal(isRegister ? 'login' : 'register'));
+  document.getElementById('register-cancel-btn').addEventListener('click', closeRegisterModal);
 }
 
-// Kicks off the redirect to Google — this navigates the whole page away,
-// so there's nothing meaningful to do after it besides handle the rare
-// case where the redirect itself couldn't even start. The actual result
-// is handled by googleRedirectResult below, on the page load that
-// follows the round trip back from Google.
-async function handleGoogleSignIn() {
+function authErrorMessage(err) {
+  const code = err && err.code;
+  if (code === 'auth/email-already-in-use') return 'That email is already registered — try logging in instead.';
+  if (code === 'auth/weak-password') return 'Password must be at least 6 characters.';
+  if (code === 'auth/invalid-email') return 'That email address looks invalid.';
+  if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') return 'Wrong password.';
+  if (code === 'functions/not-found') return 'No account with that username.';
+  if (code === 'functions/already-exists') return 'That username is taken.';
+  return 'Something went wrong — please try again.';
+}
+
+async function handleAuthSubmit(e, mode) {
+  e.preventDefault();
+  const username = document.getElementById('auth-username').value;
+  const password = document.getElementById('auth-password').value;
+  const errorEl = document.getElementById('auth-error');
+  errorEl.textContent = '';
   try {
-    await signInWithGoogle();
+    if (mode === 'register') {
+      const email = document.getElementById('auth-email').value;
+      await registerAccount(username, email, password);
+    } else {
+      await loginAccount(username, password);
+    }
+    closeRegisterModal();
+    renderAccountUI(auth.currentUser);
+    toast('✅ Signed in! If you were mid-question, tap the KhoumSub again to continue.', 5000);
   } catch (err) {
-    toast('😕 Could not start Google sign-in — please try again.');
-    openRegisterModal(); // re-render so the button (consumed by {once:true}) works again
+    errorEl.textContent = authErrorMessage(err);
   }
 }
-
-// Fires once, on the page load right after a Google redirect completes
-// (no-op on a normal load with no pending redirect — see
-// firebase-init.js). There's no "in-flight quiz attempt" to resume here
-// since the whole page just reloaded; tell the player to just tap the
-// KhoumSub again instead of trying to silently replay their last click.
-googleRedirectResult.then(user => {
-  if (!user) return;
-  closeRegisterModal();
-  renderAccountUI(user);
-  toast('✅ Signed in! If you were mid-question, tap the KhoumSub again to continue.', 5000);
-}).catch(err => {
-  toast(`😕 Could not sign in with Google (${(err && err.code) || 'error'}) — please try again.`, 5000);
-});
 
 async function handleEnergyArrival(place) {
   try {

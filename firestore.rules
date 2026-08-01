@@ -57,5 +57,12 @@ service cloud.firestore {
     match /winReceipts/{receiptId} {
       allow read, write: if false;
     }
+
+    // username -> uid/email lookup for username+password sign-in. No client
+    // access at all — only resolveUsername/registerUsername (Admin SDK)
+    // touch this collection.
+    match /usernames/{username} {
+      allow read, write: if false;
+    }
   }
 }

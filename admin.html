@@ -19,8 +19,19 @@
     <div class="modal-card" style="margin: 60px auto;">
       <div class="win-emoji">🔒</div>
       <div class="win-text" id="admin-gate-title">Admin sign-in required</div>
-      <div class="claim-code-hint" id="admin-gate-msg">Sign in with the Google account that manages this game.</div>
-      <button id="admin-login-btn" class="option-btn win-link-btn">🔵 Sign in with Google</button>
+      <div class="claim-code-hint" id="admin-gate-msg">Log in with the account that manages this game.</div>
+      <form id="admin-login-form">
+        <div class="admin-field">
+          <label for="admin-username">Username</label>
+          <input id="admin-username" type="text" autocomplete="username" required>
+        </div>
+        <div class="admin-field">
+          <label for="admin-password">Password</label>
+          <input id="admin-password" type="password" autocomplete="current-password" required>
+        </div>
+        <div id="admin-login-error" class="claim-code-hint" style="color:#ff8080;"></div>
+        <button type="submit" class="option-btn win-link-btn">🔑 Log in</button>
+      </form>
     </div>
   </div>
 

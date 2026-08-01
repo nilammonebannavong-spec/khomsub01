@@ -1,8 +1,8 @@
 // KhoumSub — admin page (add/edit/delete landmarks, questions & answers,
 // and payout link/codes). Everything here talks to the same Firebase
 // project as the game (js/firebase-init.js), but every write goes through
-// an admin* Cloud Function that checks the signed-in Gmail against an
-// allowlist server-side (functions/index.js's requireAdmin) — the
+// an admin* Cloud Function that checks the signed-in account's email against
+// an allowlist server-side (functions/index.js's requireAdmin) — the
 // ADMIN_EMAILS check below is only a UI convenience so a non-admin sees a
 // clear "access denied" instead of a working-looking page that then fails
 // on every save; it is not what actually protects the data.
@@ -49,7 +49,8 @@ const adminMain = document.getElementById('admin-main');
 const adminAccountArea = document.getElementById('admin-account-area');
 const gateTitle = document.getElementById('admin-gate-title');
 const gateMsg = document.getElementById('admin-gate-msg');
-const loginBtn = document.getElementById('admin-login-btn');
+const adminLoginForm = document.getElementById('admin-login-form');
+const adminLoginError = document.getElementById('admin-login-error');
 
 let tabsBooted = false;
 
@@ -70,7 +71,7 @@ auth.onAuthStateChanged(user => {
     adminAccountArea.textContent = '';
     if (user.isAnonymous) {
       gateTitle.textContent = 'Admin sign-in required';
-      gateMsg.textContent = 'Sign in with the Google account that manages this game.';
+      gateMsg.textContent = 'Log in with the account that manages this game.';
     } else {
       gateTitle.textContent = 'Access denied';
       gateMsg.textContent = `${user.email} is not an admin account for this game.`;
@@ -78,19 +79,24 @@ auth.onAuthStateChanged(user => {
   }
 });
 
-loginBtn.addEventListener('click', async () => {
-  // Kicks off a full-page redirect to Google (see firebase-init.js for
-  // why it's a redirect, not a popup) — the return trip is handled below
-  // by googleRedirectResult, on the page load that follows.
+adminLoginForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  adminLoginError.textContent = '';
+  const username = document.getElementById('admin-username').value;
+  const password = document.getElementById('admin-password').value;
   try {
-    await signInWithGoogle();
+    await loginAccount(username, password);
+    // onAuthStateChanged above picks up the new user and unlocks the gate.
   } catch (err) {
-    adminToast('😕 Could not start Google sign-in — please try again.');
+    const code = err && err.code;
+    if (code === 'functions/not-found') {
+      adminLoginError.textContent = 'No account with that username.';
+    } else if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+      adminLoginError.textContent = 'Wrong password.';
+    } else {
+      adminLoginError.textContent = 'Could not sign in — please try again.';
+    }
   }
-});
-
-googleRedirectResult.catch(err => {
-  adminToast(`😕 Could not sign in (${(err && err.code) || 'error'}) — please try again.`);
 });
 
 // ---------- tabs ----------

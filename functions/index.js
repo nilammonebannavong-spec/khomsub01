@@ -11,12 +11,13 @@ const REGEN_MS = 60 * 60 * 1000;        // 1 hour per heart, matches the old cli
 const ATTEMPT_TTL_MS = 5 * 60 * 1000;   // must answer a started quiz within 5 minutes
 const RECEIPT_TTL_MS = 15 * 60 * 1000;  // must pick a bank and claim within 15 minutes of winning
 const ENERGY_COOLDOWN_MS = 3 * 60 * 1000;
-const FREE_ANONYMOUS_ATTEMPTS = 1;      // quiz attempts allowed before Google sign-in is required
+const FREE_ANONYMOUS_ATTEMPTS = 1;      // quiz attempts allowed before registration is required
+const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 
-// Only these Gmail accounts can call the admin* functions below. Checked
-// against request.auth.token.email (set by Firebase Auth from the signed,
-// verified Google ID token — not something a client can forge), not
-// anything the client sends in request.data.
+// Only these accounts can call the admin* functions below. Checked against
+// request.auth.token.email (set by Firebase Auth from the account's real,
+// server-verified email — not something a client can forge), not anything
+// the client sends in request.data.
 const ADMIN_EMAILS = ['andythehunt2020@gmail.com'];
 
 function isAnonymous(request) {
@@ -36,6 +37,47 @@ function requireAdmin(request) {
     throw new HttpsError('permission-denied', 'Admin access required.');
   }
 }
+
+function normalizeUsername(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+
+// Username -> email lookup for the login form. The usernames collection has
+// no client access at all (see firestore.rules) — this is the only way to
+// resolve one, and it never reveals anything beyond the associated email.
+exports.resolveUsername = onCall(async (request) => {
+  requireAuth(request);
+  const username = normalizeUsername((request.data || {}).username);
+  const snap = await db.collection('usernames').doc(username).get();
+  if (!snap.exists) {
+    throw new HttpsError('not-found', 'No account with that username.');
+  }
+  return { email: snap.data().email };
+});
+
+// Reserves a username for the caller's already-authenticated account. Called
+// right after the client links/creates an email+password credential, so
+// request.auth.token.email is expected to already be set.
+exports.registerUsername = onCall(async (request) => {
+  requireAuth(request);
+  const email = request.auth.token.email;
+  if (!email) {
+    throw new HttpsError('failed-precondition', 'Sign-up must complete before choosing a username.');
+  }
+  const username = normalizeUsername((request.data || {}).username);
+  if (!USERNAME_RE.test(username)) {
+    throw new HttpsError('invalid-argument', 'Username must be 3-20 letters, numbers, or underscores.');
+  }
+  const usernameRef = db.collection('usernames').doc(username);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(usernameRef);
+    if (snap.exists) {
+      throw new HttpsError('already-exists', 'That username is taken.');
+    }
+    tx.set(usernameRef, { uid: request.auth.uid, email });
+  });
+  return { ok: true };
+});
 
 // Applies any hourly heart regen owed since lastRegenTs, preserving any
 // other fields already on the player doc (e.g. lastEnergyCollectedAt).
