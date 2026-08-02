@@ -21,6 +21,8 @@ const adminAddPayoutCode = functions.httpsCallable('adminAddPayoutCode');
 const adminUpdatePayoutCode = functions.httpsCallable('adminUpdatePayoutCode');
 const adminDeletePayoutCode = functions.httpsCallable('adminDeletePayoutCode');
 const adminSeedDefaults = functions.httpsCallable('adminSeedDefaults');
+const adminListLockedAccounts = functions.httpsCallable('adminListLockedAccounts');
+const adminUnlockAccount = functions.httpsCallable('adminUnlockAccount');
 
 // ---------- small helpers ----------
 
@@ -60,7 +62,8 @@ auth.onAuthStateChanged(user => {
   if (isAdmin) {
     adminGate.classList.add('hidden');
     adminMain.classList.remove('hidden');
-    adminAccountArea.textContent = `✅ ${user.email}`;
+    adminAccountArea.innerHTML = `✅ ${escapeHtml(user.email)} <button id="admin-logout-btn" class="logout-btn">Log out</button>`;
+    document.getElementById('admin-logout-btn').addEventListener('click', () => auth.signOut());
     if (!tabsBooted) {
       tabsBooted = true;
       bootTabs();
@@ -88,11 +91,15 @@ adminLoginForm.addEventListener('submit', async (e) => {
     await loginAccount(username, password);
     // onAuthStateChanged above picks up the new user and unlocks the gate.
   } catch (err) {
+    const reason = err && err.details && err.details.reason;
     const code = err && err.code;
-    if (code === 'functions/not-found') {
+    if (reason === 'account-locked') {
+      adminLoginError.textContent = '🔒 Account locked after too many failed attempts — ask an admin to unlock it.';
+    } else if (reason === 'wrong-password') {
+      const n = err.details.remainingAttempts;
+      adminLoginError.textContent = `Wrong password (${n} attempt${n === 1 ? '' : 's'} left).`;
+    } else if (code === 'functions/not-found') {
       adminLoginError.textContent = 'No account with that username.';
-    } else if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
-      adminLoginError.textContent = 'Wrong password.';
     } else {
       adminLoginError.textContent = 'Could not sign in — please try again.';
     }
@@ -114,6 +121,7 @@ function bootTabs() {
   loadPlacesTab();
   loadQuestionsTab();
   loadCodesTab();
+  loadLockedAccountsTab();
 }
 
 // ==================== Landmarks ====================
@@ -532,5 +540,60 @@ function showCodeForm(codeDoc) {
     } catch (err) {
       adminToast(`😕 ${errMsg(err, 'Could not save.')}`);
     }
+  });
+}
+
+// ==================== Locked Accounts ====================
+
+let lockedAccountsCache = [];
+
+async function loadLockedAccountsTab() {
+  const panel = document.getElementById('tab-locked');
+  panel.innerHTML = `
+    <div class="admin-section-header"><h2>🔒 Locked Accounts</h2></div>
+    <div id="locked-accounts-table-slot"></div>
+  `;
+  await refreshLockedAccounts();
+}
+
+async function refreshLockedAccounts() {
+  const result = await adminListLockedAccounts();
+  lockedAccountsCache = result.data.accounts;
+  renderLockedAccountsTable();
+}
+
+function renderLockedAccountsTable() {
+  const slot = document.getElementById('locked-accounts-table-slot');
+  if (!slot) return;
+  if (lockedAccountsCache.length === 0) {
+    slot.innerHTML = `<div class="admin-empty">No locked accounts.</div>`;
+    return;
+  }
+  slot.innerHTML = `
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>Username</th><th>Email</th><th>Failed attempts</th><th></th></tr></thead>
+        <tbody>
+          ${lockedAccountsCache.map(a => `
+            <tr data-username="${escapeHtml(a.username)}">
+              <td>${escapeHtml(a.username)}</td>
+              <td>${escapeHtml(a.email)}</td>
+              <td>${escapeHtml(a.failedAttempts)}</td>
+              <td><div class="admin-row-actions"><button class="unlock-account-btn">Unlock</button></div></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  slot.querySelectorAll('.unlock-account-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const username = btn.closest('tr').dataset.username;
+      try {
+        await adminUnlockAccount({ username });
+        adminToast('✅ Account unlocked.');
+        await refreshLockedAccounts();
+      } catch (err) {
+        adminToast(`😕 ${errMsg(err, 'Could not unlock.')}`);
+      }
+    });
   });
 }

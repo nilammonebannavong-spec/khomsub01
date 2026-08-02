@@ -27,6 +27,22 @@ html, body {
   display: none;
 }
 
+.logout-btn {
+  margin-left: 10px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--muted);
+  border-radius: 14px;
+  padding: 3px 10px;
+  font-size: 0.8em;
+  cursor: pointer;
+}
+
+.logout-btn:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
 /* ---------- tabs ---------- */
 
 #admin-tabs {

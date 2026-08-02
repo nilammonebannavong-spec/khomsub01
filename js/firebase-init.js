@@ -36,15 +36,15 @@ const authReady = new Promise((resolve, reject) => {
 // Registration/login use username+password instead of Google — avoids the
 // redirect/iframe dance entirely (and the third-party-storage restrictions
 // that broke it), since email/password auth never leaves the current origin.
-// Firebase Auth has no native "username" field, so usernames are resolved to
-// an email via the resolveUsername/registerUsername Cloud Functions (the
-// usernames Firestore collection itself has no direct client access — see
+// Firebase Auth has no native "username" field, so usernames are resolved via
+// the registerUsername/loginWithPassword Cloud Functions (the usernames
+// Firestore collection itself has no direct client access — see
 // firestore.rules).
 function normalizeUsername(raw) {
   return String(raw || '').trim().toLowerCase();
 }
 
-const resolveUsername = functions.httpsCallable('resolveUsername');
+const loginWithPassword = functions.httpsCallable('loginWithPassword');
 const registerUsernameCall = functions.httpsCallable('registerUsername');
 
 // linkWithCredential (not createUserWithEmailAndPassword) is used for an
@@ -66,11 +66,14 @@ async function registerAccount(username, email, password) {
   await registerUsernameCall({ username: normalized });
 }
 
-// Looks up which email a username maps to, then signs into that account.
-// This intentionally switches away from the current session's anonymous
-// uid to the account's real uid.
+// Password verification happens server-side (loginWithPassword), not via
+// auth.signInWithEmailAndPassword directly — that's what lets the Cloud
+// Function enforce a failed-attempt lockout that can't be bypassed by a
+// client that just skips reporting failures. On success it hands back a
+// custom token for this account's real uid, which intentionally switches
+// away from the current session's anonymous uid once signed in with.
 async function loginAccount(username, password) {
   const normalized = normalizeUsername(username);
-  const { data } = await resolveUsername({ username: normalized });
-  await auth.signInWithEmailAndPassword(data.email, password);
+  const { data } = await loginWithPassword({ username: normalized, password });
+  await auth.signInWithCustomToken(data.token);
 }

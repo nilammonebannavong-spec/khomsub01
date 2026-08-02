@@ -13,11 +13,19 @@ const RECEIPT_TTL_MS = 15 * 60 * 1000;  // must pick a bank and claim within 15 
 const ENERGY_COOLDOWN_MS = 3 * 60 * 1000;
 const FREE_ANONYMOUS_ATTEMPTS = 1;      // quiz attempts allowed before registration is required
 const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
+const MAX_LOGIN_ATTEMPTS = 5;
+// Same public client key already embedded in js/firebase-init.js — Firebase's
+// client config is meant to be public (access control lives server-side),
+// reused here to verify passwords via the Identity Toolkit REST API so a
+// wrong-attempt lockout can actually be enforced (see loginWithPassword).
+const WEB_API_KEY = 'AIzaSyDDJYNvw3hqiTLlngiyJDYChLDAfQjQfR0';
 
 // Only these accounts can call the admin* functions below. Checked against
 // request.auth.token.email (set by Firebase Auth from the account's real,
 // server-verified email — not something a client can forge), not anything
-// the client sends in request.data.
+// the client sends in request.data. Also exempted from the login-attempt
+// lockout below — an admin locking out the only account that can unlock
+// anyone else would have no recovery path.
 const ADMIN_EMAILS = ['andythehunt2020@gmail.com'];
 
 function isAnonymous(request) {
@@ -42,17 +50,59 @@ function normalizeUsername(raw) {
   return String(raw || '').trim().toLowerCase();
 }
 
-// Username -> email lookup for the login form. The usernames collection has
-// no client access at all (see firestore.rules) — this is the only way to
-// resolve one, and it never reveals anything beyond the associated email.
-exports.resolveUsername = onCall(async (request) => {
+// Verifies a username+password login and hands back a custom token to sign
+// in with client-side. Password verification happens here (via the Identity
+// Toolkit REST API), not via auth.signInWithEmailAndPassword directly from
+// the browser, specifically so the failed-attempt lockout below can't be
+// bypassed just by not reporting a failure back to the server.
+exports.loginWithPassword = onCall(async (request) => {
   requireAuth(request);
   const username = normalizeUsername((request.data || {}).username);
-  const snap = await db.collection('usernames').doc(username).get();
+  const password = (request.data || {}).password;
+  const usernameRef = db.collection('usernames').doc(username);
+  const snap = await usernameRef.get();
   if (!snap.exists) {
     throw new HttpsError('not-found', 'No account with that username.');
   }
-  return { email: snap.data().email };
+  const { uid, email, locked } = snap.data();
+  if (locked) {
+    throw new HttpsError('permission-denied', 'Account locked — ask an admin to unlock it.', {
+      reason: 'account-locked',
+    });
+  }
+
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${WEB_API_KEY}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    }
+  );
+
+  if (!res.ok) {
+    const isAdminAccount = ADMIN_EMAILS.includes(email);
+    const { attempts, justLocked } = await db.runTransaction(async (tx) => {
+      const s = await tx.get(usernameRef);
+      const nextAttempts = (s.data().failedAttempts || 0) + 1;
+      const shouldLock = !isAdminAccount && nextAttempts >= MAX_LOGIN_ATTEMPTS;
+      tx.set(usernameRef, { failedAttempts: nextAttempts, locked: shouldLock }, { merge: true });
+      return { attempts: nextAttempts, justLocked: shouldLock };
+    });
+    if (justLocked) {
+      throw new HttpsError('permission-denied', 'Account locked — ask an admin to unlock it.', {
+        reason: 'account-locked',
+      });
+    }
+    throw new HttpsError('permission-denied', 'Wrong password.', {
+      reason: 'wrong-password',
+      remainingAttempts: Math.max(0, MAX_LOGIN_ATTEMPTS - attempts),
+    });
+  }
+
+  await usernameRef.set({ failedAttempts: 0 }, { merge: true });
+  const token = await admin.auth().createCustomToken(uid);
+  return { token };
 });
 
 // Reserves a username for the caller's already-authenticated account. Called
@@ -475,6 +525,24 @@ exports.adminDeletePayoutCode = onCall(async (request) => {
   const { id } = request.data || {};
   if (!id) throw new HttpsError('invalid-argument', 'id is required.');
   await db.collection('payoutCodes').doc(id).delete();
+  return { ok: true };
+});
+
+exports.adminListLockedAccounts = onCall(async (request) => {
+  requireAdmin(request);
+  const snap = await db.collection('usernames').where('locked', '==', true).get();
+  return { accounts: snap.docs.map(d => ({ username: d.id, ...d.data() })) };
+});
+
+exports.adminUnlockAccount = onCall(async (request) => {
+  requireAdmin(request);
+  const username = normalizeUsername((request.data || {}).username);
+  const ref = db.collection('usernames').doc(username);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw new HttpsError('not-found', 'No account with that username.');
+  }
+  await ref.set({ locked: false, failedAttempts: 0 }, { merge: true });
   return { ok: true };
 });
 

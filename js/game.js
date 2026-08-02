@@ -206,18 +206,42 @@ authReady.catch(() => {
 function renderAccountUI(user) {
   if (user.isAnonymous) {
     accountBtn.textContent = '🔑 Login';
-    accountBtn.disabled = false;
   } else {
     const name = user.displayName || user.email || 'Member';
     accountBtn.textContent = `✅ ${name}`;
-    accountBtn.disabled = true;
   }
+  accountBtn.disabled = false;
 }
 
 accountBtn.addEventListener('click', () => {
-  if (auth.currentUser && !auth.currentUser.isAnonymous) return; // already logged in
-  openRegisterModal('login');
+  if (auth.currentUser && !auth.currentUser.isAnonymous) {
+    openLogoutModal();
+  } else {
+    openRegisterModal('login');
+  }
 });
+
+// Signing out drops back to a fresh anonymous session — firebase-init.js's
+// authReady listener re-signs-in anonymously automatically on the next
+// auth state change, and the players/{uid} subscription above follows it.
+function openLogoutModal() {
+  registerModal.innerHTML = `
+    <div class="modal-card">
+      <div class="win-emoji">👋</div>
+      <div class="win-text">Log out?</div>
+      <div class="claim-code-hint">You'll keep playing anonymously until you log back in.</div>
+      <button id="logout-confirm-btn" class="option-btn win-ok-btn">Log out</button>
+      <button id="logout-cancel-btn" class="option-btn win-ok-btn">Cancel</button>
+    </div>
+  `;
+  registerModal.classList.remove('hidden');
+  document.getElementById('logout-confirm-btn').addEventListener('click', async () => {
+    closeRegisterModal();
+    await auth.signOut();
+    toast('👋 Logged out.');
+  });
+  document.getElementById('logout-cancel-btn').addEventListener('click', closeRegisterModal);
+}
 
 // ---------- Leaflet map setup ----------
 
@@ -413,11 +437,16 @@ function openRegisterModal(mode = 'register') {
 }
 
 function authErrorMessage(err) {
+  const reason = err && err.details && err.details.reason;
+  if (reason === 'account-locked') return '🔒 Account locked after too many failed attempts — ask an admin to unlock it.';
+  if (reason === 'wrong-password') {
+    const n = err.details.remainingAttempts;
+    return `Wrong password (${n} attempt${n === 1 ? '' : 's'} left).`;
+  }
   const code = err && err.code;
   if (code === 'auth/email-already-in-use') return 'That email is already registered — try logging in instead.';
   if (code === 'auth/weak-password') return 'Password must be at least 6 characters.';
   if (code === 'auth/invalid-email') return 'That email address looks invalid.';
-  if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') return 'Wrong password.';
   if (code === 'functions/not-found') return 'No account with that username.';
   if (code === 'functions/already-exists') return 'That username is taken.';
   return 'Something went wrong — please try again.';
