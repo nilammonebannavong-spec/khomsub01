@@ -16,6 +16,7 @@
 html, body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
   background:
     radial-gradient(circle at 15% -10%, rgba(0, 50, 160, 0.25), transparent 45%),
     radial-gradient(circle at 100% 0%, rgba(224, 163, 38, 0.12), transparent 40%),
@@ -28,6 +29,7 @@ html, body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh; /* accounts for mobile browsers' collapsing address bar; 100vh alone left the footer pushed below the fold */
 }
 
 /* ---------- HUD ---------- */
@@ -176,6 +178,7 @@ html, body {
 
 #map-wrap {
   flex: 1;
+  min-height: 0; /* lets this shrink below its content size inside the column flex layout instead of overflowing the viewport */
   overflow: hidden;
   padding: 0;
 }
@@ -623,7 +626,32 @@ html, body {
 /* ---------- Responsive ---------- */
 
 @media (max-width: 640px) {
-  .hud-stats { gap: 14px; }
+  #hud {
+    margin: 6px 6px 0;
+    padding: 8px 14px;
+    border-radius: 18px;
+    gap: 4px 10px;
+  }
+  .hud-title { font-size: 1.1em; }
+  .hud-stats { gap: 4px 14px; }
+  .pip { font-size: 0.9em; }
+  .stat-text, .progress-text { font-size: 0.8em; }
+  .regen-text { font-size: 0.72em; margin-left: 3px; }
+  .account-area .gps-btn { padding: 2px 10px; font-size: 0.78em; }
+
+  .gps-banner {
+    padding: 5px 14px;
+    font-size: 0.78em;
+  }
+  .gps-banner .gps-btn { padding: 2px 10px; font-size: 0.85em; }
+
+  #footer {
+    flex-direction: column;
+    align-items: flex-start;
+    margin: 0 6px 6px;
+    padding: 6px 14px;
+    font-size: 0.76em;
+  }
+
   .place-label { display: none; }
-  #footer { flex-direction: column; align-items: flex-start; }
 }

@@ -1,7 +1,27 @@
+// v2 onCall functions must allow unauthenticated invocation at the Cloud
+// Run/IAM layer (the callable protocol itself still checks Firebase Auth
+// per-request) — otherwise preflight OPTIONS requests get a 403 from
+// Google's frontend before user code runs, which browsers report as a CORS
+// error. `firebase deploy` normally sets this automatically, but it's only
+// re-applied on functions it actually redeploys, not ones it skips as
+// unchanged.
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { setGlobalOptions } = require('firebase-functions/v2');
 const admin = require('firebase-admin');
 const { LEVELS, LEVEL_MONEY } = require('./questions');
 const { DEFAULT_PLACES, DEFAULT_QUESTIONS } = require('./seedContent');
+
+// This same codebase deploys to two projects — UAT (khoumsub-game) and
+// production (khoumsub-game-prod), see js/firebase-init.js — so anything
+// project-specific is keyed off the runtime's own project ID rather than
+// hardcoded. GOOGLE_CLOUD_PROJECT is the Cloud Functions v2 (Cloud Run-based)
+// env var; GCLOUD_PROJECT is kept as a fallback for older runtimes.
+const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
+
+// Both projects' Firestore lives in asia-southeast1 (closer to players in
+// Vientiane) — functions match that region to avoid a cross-region hop on
+// every Firestore read/write.
+setGlobalOptions({ region: 'asia-southeast1' });
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -14,11 +34,15 @@ const ENERGY_COOLDOWN_MS = 3 * 60 * 1000;
 const FREE_ANONYMOUS_ATTEMPTS = 1;      // quiz attempts allowed before registration is required
 const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 const MAX_LOGIN_ATTEMPTS = 5;
-// Same public client key already embedded in js/firebase-init.js — Firebase's
+// Same public client keys already embedded in js/firebase-init.js — Firebase's
 // client config is meant to be public (access control lives server-side),
 // reused here to verify passwords via the Identity Toolkit REST API so a
 // wrong-attempt lockout can actually be enforced (see loginWithPassword).
-const WEB_API_KEY = 'AIzaSyDDJYNvw3hqiTLlngiyJDYChLDAfQjQfR0';
+const WEB_API_KEYS = {
+  'khoumsub-game': 'AIzaSyDDJYNvw3hqiTLlngiyJDYChLDAfQjQfR0',
+  'khoumsub-game-prod': 'AIzaSyDL9otRzF7_5j2V7TA9uGdMhFlum29RU1g',
+};
+const WEB_API_KEY = WEB_API_KEYS[PROJECT_ID];
 
 // Only these accounts can call the admin* functions below. Checked against
 // request.auth.token.email (set by Firebase Auth from the account's real,

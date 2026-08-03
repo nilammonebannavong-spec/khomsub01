@@ -9,5 +9,27 @@
       "codebase": "default",
       "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log"]
     }
-  ]
+  ],
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "firebase-debug.log",
+      "firebase-debug.*.log",
+      ".git",
+      ".git/**",
+      ".gitignore",
+      ".firebaserc",
+      ".firebase",
+      ".firebase/**",
+      ".claude",
+      ".claude/**",
+      "**/node_modules/**",
+      "functions/**",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "README.md",
+      "Next-work.md"
+    ]
+  }
 }

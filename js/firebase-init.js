@@ -2,21 +2,47 @@
 // index.html (see firebase-app-compat.js / firebase-firestore-compat.js).
 // This matches the rest of the project: no npm, no bundler, just globals.
 //
-// The apiKey below is not a secret — Firebase's client config is meant to
-// be public. Access control is enforced by Firestore Security Rules
-// (configured in the Firebase console), not by hiding this object.
-const firebaseConfig = {
-  apiKey: "AIzaSyDDJYNvw3hqiTLlngiyJDYChLDAfQjQfR0",
-  authDomain: "khoumsub-game.firebaseapp.com",
-  projectId: "khoumsub-game",
-  storageBucket: "khoumsub-game.firebasestorage.app",
-  messagingSenderId: "221710640254",
-  appId: "1:221710640254:web:1bd516b6cee619ac0aa42f",
+// Two projects share this one set of static files (no build step) — UAT
+// (khoumsub-game) and production (khoumsub-game-prod) — so the config picked
+// here is chosen at runtime by hostname instead of hardcoding one. Anything
+// that isn't production's exact Hosting domain (localhost, a LAN IP for
+// phone testing, khoumsub-game's own Hosting domain, ...) falls back to UAT.
+//
+// Neither apiKey below is a secret — Firebase's client config is meant to be
+// public. Access control is enforced by Firestore Security Rules and the
+// Cloud Functions themselves, not by hiding this object.
+const FIREBASE_CONFIGS = {
+  uat: {
+    apiKey: "AIzaSyDDJYNvw3hqiTLlngiyJDYChLDAfQjQfR0",
+    authDomain: "khoumsub-game.firebaseapp.com",
+    projectId: "khoumsub-game",
+    storageBucket: "khoumsub-game.firebasestorage.app",
+    messagingSenderId: "221710640254",
+    appId: "1:221710640254:web:1bd516b6cee619ac0aa42f",
+  },
+  production: {
+    apiKey: "AIzaSyDL9otRzF7_5j2V7TA9uGdMhFlum29RU1g",
+    authDomain: "khoumsub-game-prod.firebaseapp.com",
+    projectId: "khoumsub-game-prod",
+    storageBucket: "khoumsub-game-prod.firebasestorage.app",
+    messagingSenderId: "664379550436",
+    appId: "1:664379550436:web:fb611a25d0067b12325af1",
+  },
 };
+
+const IS_PRODUCTION = location.hostname === 'khoumsub-game-prod.web.app'
+  || location.hostname === 'khoumsub-game-prod.firebaseapp.com'
+  || location.hostname === 'khoumsub.com'
+  || location.hostname === 'www.khoumsub.com';
+const firebaseConfig = IS_PRODUCTION ? FIREBASE_CONFIGS.production : FIREBASE_CONFIGS.uat;
+// Both projects' Firestore lives in asia-southeast1 (closer to players in
+// Vientiane) — Cloud Functions match that region here too, to avoid a
+// cross-region hop on every Firestore read/write.
+const FUNCTIONS_REGION = 'asia-southeast1';
 
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
-const functions = firebase.functions();
+const functions = firebase.app().functions(FUNCTIONS_REGION);
 const auth = firebase.auth();
 
 // Every player gets a real, unspoofable identity (no login screen —

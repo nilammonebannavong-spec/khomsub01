@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "khoumsub-game"
+    "default": "khoumsub-game",
+    "production": "khoumsub-game-prod"
   }
 }

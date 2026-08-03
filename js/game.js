@@ -307,7 +307,10 @@ function renderHud() {
   for (let i = 0; i < MAX_SCORE; i++) {
     const pip = document.createElement('span');
     pip.className = 'pip' + (i < hearts ? ' filled' : '');
-    pip.textContent = '❤';
+    // U+FE0E forces text presentation instead of a full-color emoji glyph —
+    // iOS Safari otherwise renders ❤ as Apple's red emoji regardless of the
+    // `filled` class, so "empty" pips looked red too.
+    pip.textContent = '❤︎';
     scoreBarEl.appendChild(pip);
   }
   scoreTextEl.textContent = `${hearts}/${MAX_SCORE}`;
