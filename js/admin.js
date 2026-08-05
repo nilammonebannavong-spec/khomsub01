@@ -23,6 +23,7 @@ const adminDeletePayoutCode = functions.httpsCallable('adminDeletePayoutCode');
 const adminSeedDefaults = functions.httpsCallable('adminSeedDefaults');
 const adminListLockedAccounts = functions.httpsCallable('adminListLockedAccounts');
 const adminUnlockAccount = functions.httpsCallable('adminUnlockAccount');
+const adminUpdateSettings = functions.httpsCallable('adminUpdateSettings');
 
 // ---------- small helpers ----------
 
@@ -122,6 +123,7 @@ function bootTabs() {
   loadQuestionsTab();
   loadCodesTab();
   loadLockedAccountsTab();
+  loadSettingsTab();
 }
 
 // ==================== Landmarks ====================
@@ -595,5 +597,46 @@ function renderLockedAccountsTable() {
         adminToast(`😕 ${errMsg(err, 'Could not unlock.')}`);
       }
     });
+  });
+}
+
+// ==================== Settings ====================
+// This project's own environment (UAT vs production — see
+// js/firebase-init.js) determines which Firestore this reads/writes, so
+// toggling it here only ever affects whichever domain the admin is on.
+
+async function loadSettingsTab() {
+  const panel = document.getElementById('tab-settings');
+  panel.innerHTML = `
+    <div class="admin-section-header"><h2>⚙️ Settings</h2></div>
+    <div class="admin-form">
+      <div class="admin-field-row" style="align-items:center;">
+        <label style="display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="simulator-toggle">
+          🧭 Allow players to use the "Simulate location" button
+        </label>
+      </div>
+      <p class="claim-code-hint" style="text-align:left;">
+        When off, players without working real GPS can't play at all (no fallback) —
+        this stops anyone from faking their position to reach landmarks they haven't
+        actually walked to.
+      </p>
+    </div>
+  `;
+  const toggle = document.getElementById('simulator-toggle');
+  const doc = await db.collection('config').doc('settings').get();
+  toggle.checked = !doc.exists || doc.data().simulatorEnabled !== false;
+  toggle.addEventListener('change', async () => {
+    const next = toggle.checked;
+    toggle.disabled = true;
+    try {
+      await adminUpdateSettings({ simulatorEnabled: next });
+      adminToast(next ? '✅ Simulator enabled.' : '✅ Simulator disabled.');
+    } catch (err) {
+      toggle.checked = !next;
+      adminToast(`😕 ${errMsg(err, 'Could not save.')}`);
+    } finally {
+      toggle.disabled = false;
+    }
   });
 }

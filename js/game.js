@@ -26,6 +26,7 @@ function defaultState() {
     playerPos: null, // { lat, lng }
     gpsAccuracy: null, // meters, from the device's geolocation reading
     usingSimulate: false,
+    gpsBlocked: false, // true when real GPS failed/denied and the admin has disabled the simulator fallback
     allVisitedCelebrated: false,
   };
 }
@@ -333,7 +334,14 @@ function renderHud() {
 }
 
 function renderGpsBanner() {
-  if (state.usingSimulate) {
+  // The manual toggle is only ever relevant when the simulator is allowed,
+  // or when blocked and offering a way to retry real GPS.
+  gpsSimToggle.style.display = (SETTINGS.simulatorEnabled || state.gpsBlocked) ? '' : 'none';
+
+  if (state.gpsBlocked) {
+    gpsBannerText.textContent = state.gpsMessage || '📍 Real GPS is required to play.';
+    gpsSimToggle.textContent = '🔄 Retry GPS';
+  } else if (state.usingSimulate) {
     gpsBannerText.textContent = state.gpsMessage || '🧭 Simulate mode — click anywhere on the map to move your position.';
     gpsSimToggle.textContent = '🛰️ Try real GPS';
   } else {
@@ -708,14 +716,27 @@ function gpsErrorMessage(err) {
 
 function enableSimulateMode(reason) {
   state.usingSimulate = true;
+  state.gpsBlocked = false;
   state.gpsMessage = reason ? `${reason} Click the map to move.` : null;
   if (!state.playerPos) setPlayerPosition({ lat: MAP_CENTER[0], lng: MAP_CENTER[1] });
   save();
   render();
 }
 
+// Used instead of enableSimulateMode() when the admin has disabled the
+// simulator — the player gets no fake position and no map interaction
+// (checkProximity/spawns all no-op on a null state.playerPos) until real
+// GPS actually succeeds.
+function blockGpsAccess(reason) {
+  state.gpsBlocked = true;
+  state.gpsMessage = reason ? `${reason} Real GPS is required to play.` : 'Real GPS is required to play.';
+  save();
+  render();
+}
+
 function onGpsSuccess(pos) {
   state.usingSimulate = false;
+  state.gpsBlocked = false;
   state.gpsMessage = null;
   state.gpsAccuracy = pos.coords.accuracy;
   setPlayerPosition({ lat: pos.coords.latitude, lng: pos.coords.longitude });
@@ -723,8 +744,9 @@ function onGpsSuccess(pos) {
 }
 
 function startRealGPS() {
+  const onFail = reason => (SETTINGS.simulatorEnabled ? enableSimulateMode(reason) : blockGpsAccess(reason));
   if (!navigator.geolocation) {
-    enableSimulateMode('📍 GPS not supported by this browser.');
+    onFail('📍 GPS not supported by this browser.');
     return;
   }
   navigator.geolocation.getCurrentPosition(
@@ -733,16 +755,19 @@ function startRealGPS() {
       if (watchId !== null) navigator.geolocation.clearWatch(watchId);
       watchId = navigator.geolocation.watchPosition(onGpsSuccess, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
     },
-    err => enableSimulateMode(gpsErrorMessage(err)),
+    err => onFail(gpsErrorMessage(err)),
     { enableHighAccuracy: true, timeout: 10000 }
   );
 }
 
 gpsSimToggle.addEventListener('click', () => {
-  if (state.usingSimulate) {
+  if (state.gpsBlocked) {
     gpsBannerText.textContent = '🛰️ Requesting your location…';
     startRealGPS();
-  } else {
+  } else if (state.usingSimulate) {
+    gpsBannerText.textContent = '🛰️ Requesting your location…';
+    startRealGPS();
+  } else if (SETTINGS.simulatorEnabled) {
     if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
     enableSimulateMode('🧭 Simulate mode on.');
   }
@@ -756,11 +781,12 @@ map.on('click', e => {
 
 // ---------- init ----------
 
-// Everything below reads PLACES (markers, spawns, proximity via render()),
-// so it all waits on loadPlaces() resolving first — see data.js. That
-// resolves fast (Firestore read, falling back to bundled defaults on
-// failure/empty), so this isn't a meaningful delay in practice.
-loadPlaces().then(() => {
+// Everything below reads PLACES (markers, spawns, proximity via render())
+// and SETTINGS (whether the simulator is allowed), so it all waits on both
+// resolving first — see data.js. Both resolve fast (a Firestore read each,
+// falling back to defaults on failure/empty), so this isn't a meaningful
+// delay in practice.
+Promise.all([loadPlaces(), loadSettings()]).then(() => {
   renderInitialMarkers();
 
   if (state.playerPos) {

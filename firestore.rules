@@ -64,5 +64,13 @@ service cloud.firestore {
     match /usernames/{username} {
       allow read, write: if false;
     }
+
+    // Admin-controlled feature flags (currently just whether the manual
+    // "Simulate location" button is available in-game). Public read, same
+    // reasoning as `places` — only adminUpdateSettings (Admin SDK) writes it.
+    match /config/{doc} {
+      allow read: if true;
+      allow write: if false;
+    }
   }
 }

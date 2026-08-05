@@ -570,6 +570,20 @@ exports.adminUnlockAccount = onCall(async (request) => {
   return { ok: true };
 });
 
+// ==================== Admin: settings ====================
+// config/settings is public-read directly from Firestore by the game
+// client (see firestore.rules), same pattern as `places` — only this
+// write function (Admin SDK) may change it.
+exports.adminUpdateSettings = onCall(async (request) => {
+  requireAdmin(request);
+  const { simulatorEnabled } = request.data || {};
+  if (typeof simulatorEnabled !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'simulatorEnabled must be a boolean.');
+  }
+  await db.collection('config').doc('settings').set({ simulatorEnabled }, { merge: true });
+  return { ok: true };
+});
+
 // ==================== Admin: one-time content bootstrap ====================
 // Copies the bundled starter places/questions (seedContent.js) into
 // Firestore so the admin page has something to edit instead of a blank

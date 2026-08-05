@@ -55,6 +55,26 @@ async function loadPlaces() {
   return PLACES;
 }
 
+// Admin-controlled feature flags — currently just whether players may use
+// the manual "Simulate location" button (see js/game.js). Public read from
+// the `config` collection (see firestore.rules), same reasoning as
+// loadPlaces(); the admin page writes it via the adminUpdateSettings Cloud
+// Function. Defaults to enabled so a project with no config/settings doc
+// yet (or an unreachable Firestore) behaves like before this flag existed.
+let SETTINGS = { simulatorEnabled: true };
+
+async function loadSettings() {
+  try {
+    const doc = await db.collection('config').doc('settings').get();
+    if (doc.exists && typeof doc.data().simulatorEnabled === 'boolean') {
+      SETTINGS.simulatorEnabled = doc.data().simulatorEnabled;
+    }
+  } catch (e) {
+    // fall through to the default above
+  }
+  return SETTINGS;
+}
+
 // Question levels: how hard, and how much money a correct answer pays out.
 // Cosmetic metadata only (label/color) — the client never sees which
 // level a KhoumSub actually is, or its question/answer, until it asks
