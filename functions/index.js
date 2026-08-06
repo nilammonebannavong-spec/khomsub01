@@ -446,7 +446,12 @@ exports.adminDeletePlace = onCall(async (request) => {
   requireAdmin(request);
   const { id } = request.data || {};
   if (!id) throw new HttpsError('invalid-argument', 'id is required.');
-  await db.collection('places').doc(id).delete();
+  // Cascade: a landmark's questions are meaningless without it, so delete
+  // both together rather than leaving an orphaned questions/{id} doc behind.
+  const batch = db.batch();
+  batch.delete(db.collection('places').doc(id));
+  batch.delete(db.collection('questions').doc(id));
+  await batch.commit();
   return { ok: true };
 });
 

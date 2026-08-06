@@ -187,12 +187,12 @@ function renderPlacesTable() {
   slot.querySelectorAll('.delete-place-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.closest('tr').dataset.id;
-      if (!confirm(`Delete landmark "${id}"? Its questions (if any) are left in place, orphaned — delete those separately on the Questions tab if you want.`)) return;
+      if (!confirm(`Delete landmark "${id}"? This also deletes its questions on the Questions tab — this cannot be undone.`)) return;
       try {
         await adminDeletePlace({ id });
-        adminToast('🗑️ Landmark deleted.');
+        adminToast('🗑️ Landmark and its questions deleted.');
         await refreshPlaces();
-        await refreshQuestionsPlaceOptions();
+        await refreshQuestionsData();
       } catch (err) {
         adminToast(`😕 ${errMsg(err, 'Could not delete.')}`);
       }

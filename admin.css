@@ -4,6 +4,7 @@
 html, body {
   height: auto;
   min-height: 100%;
+  overflow: auto;
 }
 
 #admin-app {
@@ -238,6 +239,7 @@ table.admin-table {
 }
 
 .admin-field input[type="text"],
+.admin-field input[type="password"],
 .admin-field input[type="number"],
 .admin-field input[type="url"],
 .admin-field select,
