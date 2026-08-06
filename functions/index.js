@@ -215,12 +215,14 @@ exports.startQuizAttempt = onCall(async (request) => {
 
   const playerRef = db.collection('players').doc(uid);
   const questionsRef = db.collection('questions').doc(placeId);
+  const configRef = db.collection('config').doc('settings');
   const attemptRef = db.collection('quizAttempts').doc();
 
   return db.runTransaction(async (tx) => {
-    const [playerState, questionsSnap] = await Promise.all([
+    const [playerState, questionsSnap, configSnap] = await Promise.all([
       readPlayer(tx, playerRef),
       tx.get(questionsRef),
+      tx.get(configRef),
     ]);
 
     // Merged per level, not all-or-nothing per place: if the admin has
@@ -248,7 +250,10 @@ exports.startQuizAttempt = onCall(async (request) => {
 
     const level = availableLevels[Math.floor(Math.random() * availableLevels.length)];
     const q = questionsByLevel[level];
-    const amount = LEVEL_MONEY[level];
+    // Admin-configured payouts (config/settings.levelMoney) win over the
+    // bundled defaults, same override pattern as questions/places.
+    const configLevelMoney = (configSnap.exists && configSnap.data().levelMoney) || {};
+    const amount = configLevelMoney[level] || LEVEL_MONEY[level];
 
     writePlayer(tx, playerRef, anonymous
       ? { ...playerState, freeAttemptsUsed: (playerState.freeAttemptsUsed || 0) + 1 }
@@ -576,11 +581,36 @@ exports.adminUnlockAccount = onCall(async (request) => {
 // write function (Admin SDK) may change it.
 exports.adminUpdateSettings = onCall(async (request) => {
   requireAdmin(request);
-  const { simulatorEnabled } = request.data || {};
-  if (typeof simulatorEnabled !== 'boolean') {
-    throw new HttpsError('invalid-argument', 'simulatorEnabled must be a boolean.');
+  const { simulatorEnabled, levelMoney } = request.data || {};
+  const update = {};
+
+  if (simulatorEnabled !== undefined) {
+    if (typeof simulatorEnabled !== 'boolean') {
+      throw new HttpsError('invalid-argument', 'simulatorEnabled must be a boolean.');
+    }
+    update.simulatorEnabled = simulatorEnabled;
   }
-  await db.collection('config').doc('settings').set({ simulatorEnabled }, { merge: true });
+
+  if (levelMoney !== undefined) {
+    if (typeof levelMoney !== 'object' || levelMoney === null) {
+      throw new HttpsError('invalid-argument', 'levelMoney must be an object.');
+    }
+    const cleaned = {};
+    for (const level of LEVELS) {
+      const v = levelMoney[level];
+      if (!Number.isFinite(v) || v <= 0) {
+        throw new HttpsError('invalid-argument', `levelMoney.${level} must be a positive number.`);
+      }
+      cleaned[level] = Math.round(v);
+    }
+    update.levelMoney = cleaned;
+  }
+
+  if (Object.keys(update).length === 0) {
+    throw new HttpsError('invalid-argument', 'Nothing to update.');
+  }
+
+  await db.collection('config').doc('settings').set(update, { merge: true });
   return { ok: true };
 });
 

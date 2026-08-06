@@ -337,9 +337,11 @@ function renderQuestionForm() {
   const placeId = placeSelect.value;
   const level = levelSelect.value;
   const { value, isOverridden } = effectiveQuestion(placeId, level);
+  const hasDefault = !!(questionsCache.defaults[placeId] && questionsCache.defaults[placeId][level]);
   const statusBadge = !value
     ? '<span class="badge-pill badge-missing">missing</span>'
     : (isOverridden ? '<span class="badge-pill badge-filled">edited</span>' : '<span class="badge-pill badge-claimed">using default</span>');
+  const deleteLabel = hasDefault ? '↩️ Delete (revert to default)' : '🗑️ Delete question';
 
   slot.innerHTML = `
     <form class="admin-form" id="question-form">
@@ -356,7 +358,7 @@ function renderQuestionForm() {
       <div class="claim-code-hint" style="text-align:left;margin:0 0 10px;">Pick the radio button next to the correct answer.</div>
       <div class="admin-form-actions">
         <button type="submit" class="admin-btn">💾 Save</button>
-        ${isOverridden ? '<button type="button" class="admin-btn danger" id="question-revert-btn">↩️ Revert to default</button>' : ''}
+        ${isOverridden ? `<button type="button" class="admin-btn danger" id="question-delete-btn">${deleteLabel}</button>` : ''}
       </div>
     </form>`;
 
@@ -379,16 +381,19 @@ function renderQuestionForm() {
     }
   });
 
-  const revertBtn = document.getElementById('question-revert-btn');
-  if (revertBtn) {
-    revertBtn.addEventListener('click', async () => {
-      if (!confirm('Revert this question to the bundled default (or remove it if there is no default for this place/level)?')) return;
+  const deleteBtn = document.getElementById('question-delete-btn');
+  if (deleteBtn) {
+    deleteBtn.addEventListener('click', async () => {
+      const confirmMsg = hasDefault
+        ? 'Delete your edited question? This reverts it back to the bundled default question.'
+        : 'Delete this question? Players will no longer be asked anything at this place/level until you add a new one.';
+      if (!confirm(confirmMsg)) return;
       try {
         await adminDeleteQuestion({ placeId, level });
-        adminToast('↩️ Reverted.');
+        adminToast(hasDefault ? '↩️ Reverted to default.' : '🗑️ Question deleted.');
         await refreshQuestionsData();
       } catch (err) {
-        adminToast(`😕 ${errMsg(err, 'Could not revert.')}`);
+        adminToast(`😕 ${errMsg(err, 'Could not delete.')}`);
       }
     });
   }
@@ -605,6 +610,11 @@ function renderLockedAccountsTable() {
 // js/firebase-init.js) determines which Firestore this reads/writes, so
 // toggling it here only ever affects whichever domain the admin is on.
 
+// Mirrors functions/questions.js's LEVEL_MONEY — only used here as the
+// display fallback before an admin has ever saved a config/settings.levelMoney
+// override; the server is the source of truth for what a win actually pays.
+const DEFAULT_LEVEL_MONEY = { easy: 1000, medium: 2000, hard: 5000 };
+
 async function loadSettingsTab() {
   const panel = document.getElementById('tab-settings');
   panel.innerHTML = `
@@ -622,10 +632,31 @@ async function loadSettingsTab() {
         actually walked to.
       </p>
     </div>
+    <div class="admin-form">
+      <h3>💰 Prize amounts (KIP)</h3>
+      <form id="level-money-form">
+        <div class="admin-field-row">
+          <div class="admin-field"><label>Easy</label><input type="number" name="easy" min="1" step="1" required></div>
+          <div class="admin-field"><label>Medium</label><input type="number" name="medium" min="1" step="1" required></div>
+          <div class="admin-field"><label>Hard</label><input type="number" name="hard" min="1" step="1" required></div>
+        </div>
+        <div class="admin-form-actions">
+          <button type="submit" class="admin-btn">💾 Save amounts</button>
+        </div>
+      </form>
+      <p class="claim-code-hint" style="text-align:left;">
+        Paid out when a player answers a KhoumSub of that difficulty correctly.
+        Changes only apply to new questions asked after saving — quiz attempts
+        already in progress keep the amount they started with.
+      </p>
+    </div>
   `;
-  const toggle = document.getElementById('simulator-toggle');
+
   const doc = await db.collection('config').doc('settings').get();
-  toggle.checked = !doc.exists || doc.data().simulatorEnabled !== false;
+  const settingsData = doc.exists ? doc.data() : {};
+
+  const toggle = document.getElementById('simulator-toggle');
+  toggle.checked = settingsData.simulatorEnabled !== false;
   toggle.addEventListener('change', async () => {
     const next = toggle.checked;
     toggle.disabled = true;
@@ -637,6 +668,31 @@ async function loadSettingsTab() {
       adminToast(`😕 ${errMsg(err, 'Could not save.')}`);
     } finally {
       toggle.disabled = false;
+    }
+  });
+
+  const levelMoney = { ...DEFAULT_LEVEL_MONEY, ...(settingsData.levelMoney || {}) };
+  const moneyForm = document.getElementById('level-money-form');
+  moneyForm.easy.value = levelMoney.easy;
+  moneyForm.medium.value = levelMoney.medium;
+  moneyForm.hard.value = levelMoney.hard;
+  moneyForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(moneyForm);
+    const payload = {
+      easy: Number(fd.get('easy')),
+      medium: Number(fd.get('medium')),
+      hard: Number(fd.get('hard')),
+    };
+    const submitBtn = moneyForm.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    try {
+      await adminUpdateSettings({ levelMoney: payload });
+      adminToast('✅ Prize amounts saved.');
+    } catch (err) {
+      adminToast(`😕 ${errMsg(err, 'Could not save.')}`);
+    } finally {
+      submitBtn.disabled = false;
     }
   });
 }

@@ -9,6 +9,13 @@
   --text: #eef3fa;
   --muted: #9fb3c8;
   --glow-gold: rgba(224, 163, 38, 0.55);
+
+  /* Liquid-glass surface tokens shared by the header, footer and modals */
+  --glass-fill: rgba(20, 34, 54, 0.44);
+  --glass-fill-soft: rgba(30, 48, 74, 0.36);
+  --glass-border: rgba(255, 255, 255, 0.22);
+  --glass-blur: 30px;
+  --radius-glass: 28px;
 }
 
 * { box-sizing: border-box; }
@@ -41,18 +48,20 @@ html, body {
   justify-content: space-between;
   margin: 10px 10px 0;
   padding: 12px 22px;
-  border-radius: 24px;
+  border-radius: var(--radius-glass);
   background:
+    radial-gradient(120% 180% at 12% -30%, rgba(255, 255, 255, 0.30), transparent 55%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 45%, transparent 46%),
     linear-gradient(120deg, rgba(255, 255, 255, 0.10), transparent 40%),
-    var(--card-glass);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+    var(--glass-fill);
+  backdrop-filter: blur(var(--glass-blur)) saturate(200%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%);
+  border: 1px solid var(--glass-border);
   box-shadow:
-    0 14px 34px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    0 18px 40px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
   flex-wrap: wrap;
   gap: 10px;
   overflow: hidden;
@@ -156,11 +165,13 @@ html, body {
 }
 
 .gps-btn {
-  background: transparent;
-  border: 1px solid var(--gold);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 60%), rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  border: 1px solid rgba(224, 163, 38, 0.55);
   color: var(--gold);
-  border-radius: 20px;
-  padding: 3px 12px;
+  border-radius: 999px;
+  padding: 4px 14px;
   font-size: 0.85em;
   cursor: pointer;
   white-space: nowrap;
@@ -168,9 +179,9 @@ html, body {
 }
 
 .gps-btn:hover {
-  background: var(--gold);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.25), transparent 60%), var(--gold);
   color: #0e1b2b;
-  box-shadow: 0 0 14px var(--glow-gold);
+  box-shadow: 0 0 16px var(--glow-gold);
   transform: translateY(-1px);
 }
 
@@ -341,16 +352,17 @@ html, body {
   gap: 10px;
   margin: 0 10px 10px;
   padding: 10px 22px;
-  border-radius: 22px;
+  border-radius: 26px;
   background:
+    radial-gradient(120% 220% at 88% 130%, rgba(255, 255, 255, 0.18), transparent 55%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02) 45%, transparent 46%),
-    var(--card-glass);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+    var(--glass-fill);
+  backdrop-filter: blur(var(--glass-blur)) saturate(200%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%);
+  border: 1px solid var(--glass-border);
   box-shadow:
     0 14px 34px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
     inset 0 -1px 0 rgba(0, 0, 0, 0.22);
   color: var(--muted);
   font-size: 0.85em;
@@ -406,9 +418,11 @@ html, body {
 .modal {
   position: fixed;
   inset: 0;
-  background: rgba(6, 12, 20, 0.72);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background:
+    radial-gradient(circle at 50% 20%, rgba(0, 50, 160, 0.22), transparent 60%),
+    rgba(6, 12, 20, 0.6);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -420,14 +434,31 @@ html, body {
 }
 
 .modal-card {
-  background: linear-gradient(165deg, #1a3050, var(--card-bg) 65%);
-  border: 1px solid rgba(224, 163, 38, 0.45);
-  border-radius: 20px;
-  padding: 24px;
+  position: relative;
+  background:
+    radial-gradient(140% 160% at 10% -20%, rgba(255, 255, 255, 0.28), transparent 55%),
+    linear-gradient(165deg, rgba(255, 255, 255, 0.10), transparent 45%),
+    var(--glass-fill);
+  backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-glass);
+  padding: 26px 24px;
   width: 90%;
   max-width: 420px;
   text-align: center;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 40px rgba(224, 163, 38, 0.08);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.5),
+    0 0 40px rgba(224, 163, 38, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+  overflow: hidden;
+  animation: glass-pop .38s cubic-bezier(.2, .9, .25, 1.15);
+}
+
+@keyframes glass-pop {
+  from { opacity: 0; transform: scale(.92) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 .modal-header {
@@ -471,29 +502,41 @@ html, body {
 }
 
 .option-btn {
-  background: #1c3350;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.02) 60%),
+    var(--glass-fill-soft);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
   color: var(--text);
-  border: 1px solid #2c4a6e;
-  border-radius: 14px;
-  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 16px;
+  padding: 11px 15px;
   font-size: 1em;
   cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2);
   transition: background .15s, border-color .15s, transform .12s, box-shadow .15s;
 }
 
 .option-btn:hover {
-  background: #24406a;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04) 60%),
+    rgba(36, 64, 106, 0.55);
   border-color: var(--gold);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32), 0 0 18px var(--glow-gold), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
 .option-btn:active {
-  transform: translateY(0);
+  transform: translateY(0) scale(0.98);
 }
 
 .win-card {
-  border-color: var(--lao-red);
+  border-color: rgba(214, 69, 69, 0.55);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.5),
+    0 0 46px rgba(206, 17, 38, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2);
 }
 
 .win-emoji {
@@ -513,20 +556,27 @@ html, body {
   margin: 0 auto 14px;
   padding: 10px 14px;
   max-width: 220px;
-  background: var(--gold);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 55%),
+    linear-gradient(135deg, var(--gold-light), var(--gold));
   color: #0e1b2b;
   font-weight: 700;
   text-decoration: none;
-  border-radius: 14px;
-  transition: filter .15s;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  box-shadow: 0 10px 26px rgba(224, 163, 38, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: filter .15s, transform .12s;
 }
 
 .win-link:hover {
-  filter: brightness(1.1);
+  filter: brightness(1.08);
+  transform: translateY(-1px);
 }
 
 .bank-notice {
   background: rgba(224, 163, 38, 0.12);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--gold);
   color: var(--text);
   border-radius: 14px;
@@ -538,9 +588,11 @@ html, body {
 }
 
 .claim-code-box {
-  background: #0e1b2b;
-  border: 1px dashed #3a4a5c;
-  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 60%), rgba(6, 12, 20, 0.4);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px dashed rgba(255, 255, 255, 0.28);
+  border-radius: 16px;
   padding: 12px;
   margin: 4px 0 10px;
 }
@@ -588,11 +640,13 @@ html, body {
 
 .auth-field input {
   width: 100%;
-  background: #0e1b2b;
-  border: 1px solid #2c4a6e;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 60%), rgba(6, 12, 20, 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   color: var(--text);
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: 12px;
+  padding: 9px 11px;
   font-size: 0.95em;
   font-family: inherit;
 }
@@ -600,26 +654,41 @@ html, body {
 .auth-field input:focus {
   outline: none;
   border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(224, 163, 38, 0.18);
 }
 
 .win-link-btn {
   display: block;
   margin: 0 auto 10px;
   max-width: 220px;
-  background: var(--gold);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 55%),
+    linear-gradient(135deg, var(--gold-light), var(--gold));
   color: #0e1b2b;
-  border-color: var(--gold);
+  border-color: rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
   font-weight: 700;
+  box-shadow: 0 10px 26px rgba(224, 163, 38, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 .win-link-btn:hover {
-  filter: brightness(1.1);
+  filter: brightness(1.08);
 }
 
 .win-ok-btn {
   max-width: 160px;
   margin: 0 auto;
-  background: var(--lao-red);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 60%),
+    rgba(206, 17, 38, 0.35);
+  border-color: rgba(214, 69, 69, 0.55);
+  border-radius: 999px;
+}
+
+.win-ok-btn:hover {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04) 60%),
+    rgba(206, 17, 38, 0.5);
   border-color: var(--lao-red);
 }
 
