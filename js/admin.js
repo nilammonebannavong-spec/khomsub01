@@ -295,14 +295,11 @@ async function refreshQuestionsPlaceOptions() {
   renderQuestionsOverview();
 }
 
-// Union of real landmark docs and any placeId that has a question or a
-// bundled default, so a question stays visible/editable even for a place
-// whose Firestore doc hasn't been created yet.
+// Only current landmarks (real places/{id} docs) — a bundled default or a
+// leftover questions/{id} override for a landmark that's been deleted
+// shouldn't keep showing up here as a ghost entry.
 function allPlaceIds() {
-  const ids = new Set(placesCache.map(p => p.id));
-  Object.keys(questionsCache.defaults || {}).forEach(id => ids.add(id));
-  Object.keys(questionsCache.questions || {}).forEach(id => ids.add(id));
-  return Array.from(ids).sort();
+  return placesCache.map(p => p.id).sort();
 }
 
 function placeLabel(id) {
