@@ -23,6 +23,7 @@ function defaultState() {
     visited: {},
     khoumsubs: [],   // { placeId } — cosmetic only; the level is rolled server-side per attempt
     energy: null,    // { placeId } | null — cosmetic only; collectEnergy is rate-limited server-side
+    consumedManual: {}, // { placeId: updatedAt } — admin-forced KhoumSubs (place.manualKhoumsub) this player has already answered, see manualKhoumsubActive()
     playerPos: null, // { lat, lng }
     gpsAccuracy: null, // meters, from the device's geolocation reading
     usingSimulate: false,
@@ -78,9 +79,28 @@ function effectiveRadius() {
 
 // ---------- spawn helpers (cosmetic — see file header) ----------
 
+// Admin-forced KhoumSubs (js/admin.js's "💎 Show" toggle) are server data
+// (place.manualKhoumsub, set via adminSetManualKhoumsub), unlike the random
+// spawns below — every player sees the same forced places. `updatedAt` is
+// an activation-cycle id: once this player answers it, consumedManual
+// records that exact updatedAt, so it stays hidden for them specifically
+// until the admin toggles it off and on again (a new updatedAt).
+function manualKhoumsubActive(place) {
+  const m = place.manualKhoumsub;
+  if (!m || !m.on) return false;
+  return state.consumedManual[place.id] !== m.updatedAt;
+}
+
+function consumeManualKhoumsub(place) {
+  if (place.manualKhoumsub && place.manualKhoumsub.on) {
+    state.consumedManual[place.id] = place.manualKhoumsub.updatedAt;
+  }
+}
+
 function occupiedPlaceIds() {
   const ids = new Set(state.khoumsubs.map(k => k.placeId));
   if (state.energy) ids.add(state.energy.placeId);
+  PLACES.forEach(p => { if (manualKhoumsubActive(p)) ids.add(p.id); });
   return ids;
 }
 
@@ -256,7 +276,7 @@ const placeMarkers = {};
 let playerMarker = null;
 
 function placeDivIcon(place) {
-  const hasKhoumsub = state.khoumsubs.some(k => k.placeId === place.id);
+  const hasKhoumsub = state.khoumsubs.some(k => k.placeId === place.id) || manualKhoumsubActive(place);
   const hasEnergy = state.energy && state.energy.placeId === place.id;
   const inRange = distanceToPlace(place) <= effectiveRadius();
   const html = `
@@ -375,7 +395,7 @@ function onPlaceClick(placeId) {
     return;
   }
 
-  const hasKhoumsub = state.khoumsubs.some(k => k.placeId === placeId);
+  const hasKhoumsub = state.khoumsubs.some(k => k.placeId === placeId) || manualKhoumsubActive(place);
   const hasEnergy = state.energy && state.energy.placeId === placeId;
   if (hasKhoumsub) handleKhoumSubArrival(place);
   else if (hasEnergy) handleEnergyArrival(place);
@@ -562,6 +582,7 @@ function closeQuizModal() {
 async function submitAnswer(place, attemptId, selectedIndex) {
   closeQuizModal();
   removeKhoumSub(place.id);
+  consumeManualKhoumsub(place);
   save();
   render();
 

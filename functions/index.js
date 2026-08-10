@@ -438,7 +438,29 @@ exports.adminUpsertPlace = onCall(async (request) => {
   requireAdmin(request);
   const { id } = request.data || {};
   const fields = validatePlace(request.data);
-  await db.collection('places').doc(id).set(fields);
+  // merge: true — a plain .set() would wipe out manualKhoumsub (see
+  // adminSetManualKhoumsub below) whenever the admin edits a landmark's
+  // name/coordinates/etc, since it isn't one of validatePlace's fields.
+  await db.collection('places').doc(id).set(fields, { merge: true });
+  return { ok: true };
+});
+
+// Lets the admin force a KhoumSub (💎) to show at a specific landmark for
+// every player, independent of the normal client-side random spawn (see
+// js/game.js's gameTick). `updatedAt` doubles as an activation-cycle id: the
+// client remembers which updatedAt it already answered for a given place,
+// so toggling off then back on makes it show again even for a player who'd
+// already claimed the previous activation — see manualKhoumsubActive() in
+// js/game.js.
+exports.adminSetManualKhoumsub = onCall(async (request) => {
+  requireAdmin(request);
+  const { id, on } = request.data || {};
+  if (!id) throw new HttpsError('invalid-argument', 'id is required.');
+  if (typeof on !== 'boolean') throw new HttpsError('invalid-argument', 'on must be a boolean.');
+  await db.collection('places').doc(id).set(
+    { manualKhoumsub: { on, updatedAt: Date.now() } },
+    { merge: true }
+  );
   return { ok: true };
 });
 

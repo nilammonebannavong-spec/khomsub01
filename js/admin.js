@@ -13,6 +13,7 @@ const ADMIN_EMAILS = ['andythehunt2020@gmail.com'];
 
 const adminUpsertPlace = functions.httpsCallable('adminUpsertPlace');
 const adminDeletePlace = functions.httpsCallable('adminDeletePlace');
+const adminSetManualKhoumsub = functions.httpsCallable('adminSetManualKhoumsub');
 const adminListQuestions = functions.httpsCallable('adminListQuestions');
 const adminUpsertQuestion = functions.httpsCallable('adminUpsertQuestion');
 const adminDeleteQuestion = functions.httpsCallable('adminDeleteQuestion');
@@ -140,6 +141,11 @@ async function loadPlacesTab() {
         <button id="add-place-btn" class="admin-btn">+ Add landmark</button>
       </div>
     </div>
+    <p class="claim-code-hint" style="text-align:left;">
+      "💎 Show" forces a KhoumSub to appear at that landmark for every player, on top of the
+      normal random spawns. It disappears again for a player once they answer it — click
+      "💎 Showing" to turn it off, then back on, to make it reappear.
+    </p>
     <div id="places-form-slot"></div>
     <div id="places-table-slot"></div>
   `;
@@ -166,18 +172,36 @@ function renderPlacesTable() {
       <table class="admin-table">
         <thead><tr><th></th><th>Name</th><th>id</th><th>lat, lng</th><th class="wrap">Description</th><th></th></tr></thead>
         <tbody>
-          ${placesCache.map(p => `
+          ${placesCache.map(p => { const on = !!(p.manualKhoumsub && p.manualKhoumsub.on); return `
             <tr data-id="${escapeHtml(p.id)}">
               <td>${escapeHtml(p.icon || '')}</td>
               <td>${escapeHtml(p.name)}</td>
               <td>${escapeHtml(p.id)}</td>
               <td>${p.lat}, ${p.lng}</td>
               <td class="wrap">${escapeHtml(p.desc || '')}</td>
-              <td><div class="admin-row-actions"><button class="edit-place-btn">Edit</button><button class="delete-place-btn">Delete</button></div></td>
-            </tr>`).join('')}
+              <td><div class="admin-row-actions">
+                <button class="toggle-khoumsub-btn${on ? ' active' : ''}" data-on="${on}">${on ? '💎 Showing' : '💎 Show'}</button>
+                <button class="edit-place-btn">Edit</button><button class="delete-place-btn">Delete</button>
+              </div></td>
+            </tr>`; }).join('')}
         </tbody>
       </table>
     </div>`;
+  slot.querySelectorAll('.toggle-khoumsub-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.closest('tr').dataset.id;
+      const nextOn = btn.dataset.on !== 'true';
+      btn.disabled = true;
+      try {
+        await adminSetManualKhoumsub({ id, on: nextOn });
+        adminToast(nextOn ? `💎 Forced on at "${id}".` : `Turned off for "${id}".`);
+        await refreshPlaces();
+      } catch (err) {
+        adminToast(`😕 ${errMsg(err, 'Could not update.')}`);
+        btn.disabled = false;
+      }
+    });
+  });
   slot.querySelectorAll('.edit-place-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.closest('tr').dataset.id;

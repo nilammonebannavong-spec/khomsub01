@@ -197,6 +197,18 @@ table.admin-table {
   border-color: var(--gold);
 }
 
+.admin-row-actions button.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #0e1b2b;
+  font-weight: 700;
+}
+
+.admin-row-actions button.active:hover {
+  color: #0e1b2b;
+  filter: brightness(1.1);
+}
+
 .badge-pill {
   display: inline-block;
   padding: 2px 8px;
